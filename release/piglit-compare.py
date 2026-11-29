@@ -13,11 +13,12 @@ results.json.bz2).
     "@" between the groups, e.g. "spec@!opengl 1.0@rasterpos". Subtests are
     "test@subtest".
 --ours: like --fails, for our own expectations (osmesa-fails*.txt): one of
-    them that passes is an error too, so that these lists don't go stale and
-    hide a later regression of the same test. (Mesa's lists, given with
-    --fails, can't be edited here: their unexpected passes are only listed.)
-    The status may give alternatives, e.g. "Crash|Fail", for a test whose
-    failure varies from run to run.
+    them that no longer fails as listed (the test passes, warns, skips, or
+    fails as Mesa expects) is an error too, so that these lists don't go stale
+    and hide a later regression of the same test. (Mesa's
+    lists, given with --fails, can't be edited here: their unexpected passes
+    are only listed.) The status may give alternatives, e.g. "Crash|Fail", for
+    a test whose failure varies from run to run.
 --flakes, --skips: one regular expression per line, searched in the test
     name, ignoring case, as deqp-runner and "piglit run -x" do. Results of
     matching tests are ignored.
@@ -27,17 +28,20 @@ Lines starting with "#" and empty lines are ignored in all these files.
 
 A failure (fail, crash, timeout, incomplete, dmesg-fail) is new if the test
 is not in the expected failures, or is there with another status (e.g. a
-crash where a failure is expected), and doesn't match a flake or skip. The
+crash where a failure is expected), and doesn't match a flake or skip. A
+subtest that didn't run (notrun, e.g. after its test crashed) is neither. The
 subtests of a test are checked only if the expected failures list some of its
 subtests, as Mesa's lists do for the failing subtests: a test listed without
 subtests is only checked as a whole.
 
-Exit status: 0 without regressions, 1 with regressions, 2 on error.
+Exit status: 0 if all is well; 1 with new failures, stale entries of ours,
+or fewer passes than --min-pass; 2 on error.
 """
 
 import argparse
 import bz2
 import collections
+import itertools
 import json
 import os
 import re
@@ -91,18 +95,37 @@ def read_results(results_dir):
 
 
 class Comparison:
-    """The results of every test, sorted against the expectations."""
+    """The results of every test, sorted against the expectations.
 
-    def __init__(self, expected, ours, ignore):
-        self.expected = dict(expected, **ours)
-        self.ours = set(ours)
+    Attributes:
+        mesa: Mesa's expected failures, {lowercase test name: statuses}.
+        ours: our expected failures, in the same form.
+        ignore: compiled regular expressions of the tests to ignore.
+        counts: number of tests per status (subtests not counted).
+        new: (name, status, expected statuses or None) of the new failures.
+        mesa_passed: (name, status, expected) of Mesa's expected failures
+            that passed (not an error).
+        stale: (name, status, expected) of our expected failures that no
+            longer fail as listed (the test passes, warns, skips, or fails
+            as Mesa expects).
+        ignored: (name, status) of the failures of ignored tests.
+        as_expected: names of the tests that failed as expected.
+        listing: "name,status" of every test, for --list-out.
+        with_subtests: names of the tests some of whose subtests are listed
+            (only their subtests are checked).
+    """
+
+    def __init__(self, mesa: dict[str, str], ours: dict[str, str],
+                 ignore: list[re.Pattern[str]]):
+        self.mesa = mesa
+        self.ours = ours
         self.ignore = ignore
         self.counts = collections.Counter()
-        self.new, self.fixed, self.ignored, self.as_expected = [], [], [], []
-        self.listing = []
+        self.new, self.mesa_passed, self.stale = [], [], []
+        self.ignored, self.as_expected, self.listing = [], [], []
         # tests whose subtests are listed
         self.with_subtests = set()
-        for name in self.expected:
+        for name in itertools.chain(mesa, ours):
             parent = name.rpartition("@")[0]
             while parent:
                 self.with_subtests.add(parent)
@@ -110,19 +133,24 @@ class Comparison:
 
     def check(self, name, status):
         """Sorts the result of one test or subtest."""
-        exp = self.expected.get(name)
+        exp = self.ours.get(name, self.mesa.get(name))
         if status in BAD:
             if any(r.search(name) for r in self.ignore):
                 self.ignored.append((name, status))
-            elif exp is None or status not in exp.split("|"):
-                if exp is not None and name in self.ours:
-                    # e.g. a crash that became Mesa's expected failure: our entry is stale
-                    self.fixed.append((name, status, exp))
-                self.new.append((name, status, exp))
-            else:
+            elif exp is not None and status in exp.split("|"):
                 self.as_expected.append(name)
-        elif exp is not None and status in ("pass", "warn"):
-            self.fixed.append((name, status, exp))
+            elif (name in self.ours
+                  and status in self.mesa.get(name, "").split("|")):
+                # e.g. our Crash became Mesa's expected Fail: ours is stale
+                self.stale.append((name, status, exp))
+            else:
+                self.new.append((name, status, exp))
+        elif exp is not None and status != "notrun":
+            if name in self.ours:
+                # passes, warns or skips: our entry no longer applies
+                self.stale.append((name, status, exp))
+            elif status in ("pass", "warn"):
+                self.mesa_passed.append((name, status, exp))
 
     def add(self, name, test):
         """Sorts the result of a test of results.json, and its subtests."""
@@ -138,7 +166,16 @@ class Comparison:
 
 
 def report(comp, results, min_pass):
-    """Prints the comparison, and returns the exit status."""
+    """Prints the comparison, and returns the exit status.
+
+    Args:
+        comp: the Comparison, with every test added.
+        results: the parsed results.json, for the run time.
+        min_pass: the minimum number of tests that pass, or None.
+
+    Returns:
+        0 without regressions, 1 with regressions or stale entries of ours.
+    """
     total = sum(comp.counts.values())
     print("%d tests: %s" % (total, ", ".join(
         "%d %s" % (n, s) for s, n in comp.counts.most_common())))
@@ -146,23 +183,22 @@ def report(comp, results, min_pass):
         t = results["time_elapsed"]
         print("time: %.0f s" % (t.get("end", 0) - t.get("start", 0)))
     print("expected failures: %d listed, %d failed as expected"
-          % (len(comp.expected), len(comp.as_expected)))
+          % (len(comp.mesa.keys() | comp.ours.keys()), len(comp.as_expected)))
     if comp.ignored:
         print("%d failures ignored (flakes/skips):" % len(comp.ignored))
         for name, status in comp.ignored:
             print("  %s,%s" % (name, status))
-    stale = [f for f in comp.fixed if f[0] in comp.ours]
-    if len(comp.fixed) > len(stale):
+    if comp.mesa_passed:
         print("%d of Mesa's expected failures passed (not an error):"
-              % (len(comp.fixed) - len(stale)))
-        for name, status, exp in comp.fixed:
-            if name not in comp.ours:
-                print("  %s: %s, expected %s" % (name, status, exp))
+              % len(comp.mesa_passed))
+        for name, status, exp in comp.mesa_passed:
+            print("  %s: %s, expected %s" % (name, status, exp))
     status = 0
-    if stale:
-        print("%d of OUR expected failures passed: remove them from"
-              " osmesa-fails*.txt:" % len(stale))
-        for name, result, exp in stale:
+    if comp.stale:
+        print("%d of OUR expected failures no longer fail as listed (the test"
+              " passes, warns, skips, or fails as Mesa expects): remove them"
+              " from osmesa-fails*.txt:" % len(comp.stale))
+        for name, result, exp in comp.stale:
             print("  %s: %s, expected %s" % (name, result, exp))
         status = 1
     passed = comp.counts["pass"]

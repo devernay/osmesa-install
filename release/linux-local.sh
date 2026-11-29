@@ -13,7 +13,8 @@
 #        archives are only left in $WORK/out.
 #
 # Each architecture is built in its own throwaway container (--rm), one at a time; the container
-# needs network access (dnf, pip). The architecture that isn't the host's runs under emulation
+# needs network access (dnf, pip, and piglit from gitlab.freedesktop.org, Mesa's expectations from
+# archive.mesa3d.org). The architecture that isn't the host's runs under emulation
 # (binfmt): with qemu (podman machine's default on Apple Silicon; qemu-user-static on Linux) LLVM
 # takes hours, with Rosetta (podman machine with Rosetta enabled, or OrbStack) it is much faster.
 # The container engine (e.g. podman machine) needs at least CPUS CPUs and MEMORY_GB of memory
@@ -68,7 +69,7 @@ for arch in $ARCHS; do
     "$CONTAINER" run --rm --platform "$platform" --security-opt label=disable \
         --cpus "$CPUS" --memory "${MEMORY_GB}g" -v "$WORK:/host" \
         -e CI_MESA_VERSION="$mesaversion" -e CI_LLVM_VERSION="$llvmversion" \
-        -e MKJOBS="$MKJOBS" -e NAME="$name" -e ARCH="$arch" -e PIGLIT_PROFILES="$profiles" \
+        -e MKJOBS="$MKJOBS" -e JOBS="$CPUS" -e NAME="$name" -e ARCH="$arch" -e PIGLIT_PROFILES="$profiles" \
         -e BUILDINFO="$CONTAINER $platform on $(uname -s) $(uname -m), osmesa-install $commit (release/linux-local.sh)" \
         "$IMAGE" bash -c '
             set -eu
@@ -81,10 +82,11 @@ for arch in $ARCHS; do
             bash release/linux-build.sh package "$NAME" "$ARCH"
             bash release/linux-build.sh test-cmake "$NAME"
             bash release/linux-build.sh test-pkgconfig "$NAME"
-            # the release gate, as in the release workflow (release/piglit.sh)
+            # the release gate, as in the release workflow (release/piglit.sh); JOBS: the
+            # container CPUs (nproc would give the number of host CPUs)
             bash release/piglit.sh deps > /root/piglit-deps.log 2>&1 || { tail -n 30 /root/piglit-deps.log; exit 1; }
             status=0
-            WORK=/root/piglit-work JOBS=$(nproc) bash release/piglit.sh all "out/$NAME.tar.xz" $PIGLIT_PROFILES || status=$?
+            WORK=/root/piglit-work bash release/piglit.sh all "out/$NAME.tar.xz" $PIGLIT_PROFILES || status=$?
             # the piglit results, also when the gate fails
             mkdir -p "/host/out/piglit-$ARCH" && cp -R /root/piglit-work/results/. "/host/out/piglit-$ARCH/"
             [ "$status" = 0 ] || exit "$status"

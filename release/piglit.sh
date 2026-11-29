@@ -18,7 +18,7 @@
 #   release/piglit.sh local ARCHIVE [PROFILE...]  "all", in a throwaway rockylinux:9 container
 #                                          (podman or docker; on the host, e.g. macOS)
 #
-# Profiles: sanity (a few tests, 1 min), llvmpipe_gl (quick_gl without its slowest tests, as
+# Profiles: sanity (29 tests, a few seconds), llvmpipe_gl (quick_gl without its slowest tests, as
 # Mesa's CI runs on llvmpipe; the default), quick_gl, or any profile in piglit's tests/.
 # The tests that Mesa's CI skips on llvmpipe (*-skips.txt) are excluded (piglit run -x).
 #
@@ -35,10 +35,15 @@ set -o pipefail
 # piglit: the commit used by Mesa 25.0's CI (.gitlab-ci/container/build-piglit.sh in Mesa 25.0.7)
 PIGLIT_COMMIT=68658566da1c9cd6a378b5ca36999617e26440e7
 PIGLIT_URL=https://gitlab.freedesktop.org/mesa/piglit.git
-# applied in this order, from patches/piglit-<first 7 characters of PIGLIT_COMMIT>/
+# applied in this order, from patches/piglit-<first 7 characters of PIGLIT_COMMIT>/ (which also has
+# our expectations)
 PIGLIT_PATCHES="osmesa-framework.patch disable-vs_in.patch numpy2-reshape.patch"
+# the Mesa release whose CI expectations are used: PIGLIT_COMMIT and the patches are pinned to it
+MESA_VERSION=25.0.7
+MESA_SHA256=592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
+patchdir=$repo/patches/piglit-$(echo "$PIGLIT_COMMIT" | cut -c1-7)
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 1; }
 die() { echo "Error: $*" >&2; exit 1; }
 log() { echo "[$(date '+%F %T')] $*"; }
@@ -82,12 +87,6 @@ archive_dir() {
     (cd "$d" && pwd)
 }
 
-# the Mesa release whose CI expectations are used: PIGLIT_COMMIT and the patches are pinned to it
-MESA_VERSION=25.0.7
-MESA_SHA256=592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6
-
-piglit_dir() { echo "$WORK/piglit"; }
-
 do_deps() {
     dnf install -y dnf-plugins-core epel-release
     dnf config-manager --set-enabled crb
@@ -100,11 +99,8 @@ do_deps() {
 }
 
 do_fetch() {
-    local p short d
-    p=$(piglit_dir)
-    short=$(echo "$PIGLIT_COMMIT" | cut -c1-7)
-    d=$repo/patches/piglit-$short
-    [ -d "$d" ] || die "no patches for piglit $short ($d)"
+    local p=$PIGLIT
+    [ -d "$patchdir" ] || die "no patches for piglit $PIGLIT_COMMIT ($patchdir)"
     rm -rf "$p"
     mkdir -p "$WORK"
     # only the pinned commit, with retries (gitlab.freedesktop.org is sometimes unavailable)
@@ -119,12 +115,12 @@ do_fetch() {
     git -C "$p" checkout --quiet FETCH_HEAD
     for patch in $PIGLIT_PATCHES; do
         log "piglit: applying $patch"
-        patch -d "$p" -p1 < "$d/$patch"
+        patch -d "$p" -p1 < "$patchdir/$patch"
     done
 }
 
 # libOSMesaPiglit.so: the archive's static OSMesa and LLVM in one shared library, which every
-# piglit test links (instead of statically linking LLVM into each of ~2000 programs). The
+# piglit test links (instead of statically linking LLVM into each of ~1600 programs). The
 # archives are built with -fPIC. -u pulls the OSMesa API, and with it every GL function, which
 # piglit-dispatch gets from OSMesaGetProcAddress (with gl* names, also with a mangled OSMesa).
 build_osmesa_lib() {
@@ -160,13 +156,12 @@ build_osmesa_lib() {
 }
 
 do_build() {
-    local d p lib ext=so prefixpath cxxflags
+    local d p=$PIGLIT lib ext=so prefixpath cxxflags
     [ $# -ge 1 ] || usage
     toolset
     d=$(archive_dir "$1")
     mkdir -p "$WORK"
     echo "$d" > "$WORK/archive-dir"
-    p=$(piglit_dir)
     [ -d "$p" ] || do_fetch
     [ "$osname" != Darwin ] || ext=dylib
     lib=$WORK/lib/libOSMesaPiglit.$ext
@@ -181,8 +176,8 @@ do_build() {
     fi
     # in the source tree, as Mesa's CI does: "piglit run" runs from there
     cmake -S "$p" -B "$p" -DCMAKE_BUILD_TYPE=Release \
-        -DPIGLIT_USE_OSMESA=ON -DPython_EXECUTABLE="$(command -v "$PYTHON")" \
-        -DPYTHON_EXECUTABLE="$(command -v "$PYTHON")" ${prefixpath:+-DCMAKE_PREFIX_PATH="$prefixpath"} \
+        -DPIGLIT_USE_OSMESA=ON -DPYTHON_EXECUTABLE="$(command -v "$PYTHON")" \
+        ${prefixpath:+-DCMAKE_PREFIX_PATH="$prefixpath"} \
         -DOSMesa_LIBRARIES="$lib" -DOSMesa_INCLUDE_DIR="$d/osmesa/include" \
         ${cxxflags:+-DCMAKE_CXX_FLAGS="$cxxflags"} \
         -DPIGLIT_BUILD_GL_TESTS=ON -DPIGLIT_BUILD_GLES1_TESTS=OFF -DPIGLIT_BUILD_GLES2_TESTS=OFF \
@@ -206,13 +201,15 @@ do_build() {
 }
 
 # Mesa's CI expectations for llvmpipe (and its skips for every driver), from the Mesa release
-# tarball (gitlab.freedesktop.org refuses scripted downloads)
+# tarball (gitlab.freedesktop.org refuses scripted downloads), the one osmesa-install.sh downloaded
+# in build/ if it is there
 do_expectations() {
     local v=$MESA_VERSION e t ci
     e=$WORK/expectations
     t=$WORK/dl/mesa-$v.tar.xz
     if [ -f "$e/mesa-$v" ]; then return 0; fi
     mkdir -p "$WORK/dl" "$e"
+    if [ ! -f "$t" ] && [ -f "$repo/build/mesa-$v.tar.xz" ]; then t=$repo/build/mesa-$v.tar.xz; fi
     if [ ! -f "$t" ]; then
         curl -fL --retry 3 -o "$t.part" "https://archive.mesa3d.org/mesa-$v.tar.xz"
         mv "$t.part" "$t"
@@ -229,8 +226,7 @@ do_expectations() {
 }
 
 do_run() {
-    local profile=${1:-$PROFILE} p r excludes f line
-    p=$(piglit_dir)
+    local profile=${1:-$PROFILE} p=$PIGLIT r excludes f line
     r=$WORK/results/$profile
     do_expectations
     excludes=()
@@ -262,25 +258,25 @@ platform() {
 }
 
 do_compare() {
-    local profile=${1:-$PROFILE} short e args f suffix plat minpass
-    short=$(echo "$PIGLIT_COMMIT" | cut -c1-7)
+    local profile=${1:-$PROFILE} e args f suffix plat minpass
     e=$WORK/expectations
     plat=$(platform)
     args=(--fails "$e/llvmpipe-fails.txt" --flakes "$e/llvmpipe-flakes.txt"
           --skips "$e/llvmpipe-skips.txt" --skips "$e/all-skips.txt")
     # ours: failures with OSMesa that Mesa's CI (with a window system, on x86_64 Linux) doesn't
     # have, in general (osmesa-fails.txt) and per architecture, OS or platform
-    # (osmesa-fails-aarch64.txt, -macos, -linux-aarch64...); an entry that passes is an error
+    # (osmesa-fails-aarch64.txt, -macos, -linux-aarch64...); an entry that no longer fails as
+    # listed (passes, skips, or fails as Mesa expects) is an error
     for suffix in "" "-${plat#*-}" "-${plat%%-*}" "-$plat"; do
-        f=$repo/patches/piglit-$short/osmesa-fails$suffix.txt
+        f=$patchdir/osmesa-fails$suffix.txt
         [ ! -f "$f" ] || args+=(--ours "$f")
     done
     if ! command -v spirv-as >/dev/null; then
-        args+=(--ours "$repo/patches/piglit-$short/osmesa-fails-nospirv.txt")
+        args+=(--ours "$patchdir/osmesa-fails-nospirv.txt")
     fi
     # tests that pass: fewer means tests skip or don't run instead of passing (osmesa-passes.txt)
     minpass=$(awk -v p="$profile" -v t="$plat" '$1 == p && $2 == t {print $3}' \
-        "$repo/patches/piglit-$short/osmesa-passes.txt")
+        "$patchdir/osmesa-passes.txt")
     if [ -n "$minpass" ]; then
         args+=(--min-pass "$minpass")
     else
@@ -328,6 +324,7 @@ do_local() {
 }
 
 if [ "$stage" = local ]; then WORK=${WORK:-/tmp/osmesa-piglit-local}; else WORK=${WORK:-/root/piglit-work}; fi
+PIGLIT=$WORK/piglit
 case "$stage" in
 deps) do_deps;;
 fetch) do_fetch;;
@@ -341,7 +338,6 @@ all)
     [ $# -ge 1 ] || set -- "$PROFILE"
     do_fetch
     do_build "$a"
-    do_expectations
     status=0
     for profile in "$@"; do
         do_run "$profile"
