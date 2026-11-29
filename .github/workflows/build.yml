@@ -6,7 +6,8 @@ name: build
 #   every push, and not twice). Draft pull requests don't run CI. Doc-only changes don't run CI.
 # - Superseded runs are cancelled, except for tags.
 # - macOS arm64 runners are scarce: macOS starts only once Linux and Windows have passed, and merging
-#   only requires Linux and Windows. macOS (and Mesa 18.3.6) are also built nightly (extended.yml).
+#   only requires Linux and Windows. macOS (and Mesa 18.3.6) are also built by extended.yml, weekly
+#   and on demand.
 # - Caches: the LLVM built by the script (Linux, macOS), MacPorts (macOS), MSYS2 packages (Windows).
 
 on:
@@ -150,7 +151,7 @@ jobs:
   macos:
     name: macOS (MacPorts), Mesa 25.0.7
     # macOS arm64 runners are scarce: start only once Linux and Windows have passed.
-    # Merging only requires Linux and Windows; macOS is also built nightly (extended.yml).
+    # Merging only requires Linux and Windows; extended.yml also builds macOS weekly and on demand.
     needs: [linux, windows]
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: macos-15
