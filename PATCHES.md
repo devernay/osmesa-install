@@ -1,6 +1,6 @@
 # Why OSMesa, and what the patches do
 
-This document explains why this script exists, and what each change it makes to Mesa is for. The patch descriptions below refer to the patch set for Mesa 18.3.6 (`patches/mesa-18.3.6/`), the newest autoconf version; older versions use the same patches, with small adaptations. Mesa 25.0.7, the default, has its own section ([6. Moving to Mesa 25.0.7](#6-moving-to-mesa-2507)).
+This document explains why this script exists, and what each change it makes to Mesa is for. The patch descriptions below refer to the patch set for Mesa 18.3.6 (`patches/mesa-18.3.6/`), the newest autoconf version; older versions use the same patches, with small adaptations. Mesa 25.0.7, the default, has its own section ([6. Mesa 25.0.7, the default](#6-mesa-2507-the-default)).
 
 ## What OSMesa is for
 
@@ -99,9 +99,9 @@ On top of these patches, the script passes `-Wno-int-conversion` to clang ≥ 15
 | Build system | autoconf | autoconf was removed in 19.0 and SCons in 21.1. Only meson remains. |
 | Classic `swrast` driver | yes | Removed in 21.0. |
 
-## 6. Moving to Mesa 25.0.7
+## 6. Mesa 25.0.7, the default
 
-Mesa 25.0.7 is the last release with OSMesa. It was tested on macOS 27 (Xcode 27.2) and macOS 15.7.7 (Xcode 16.4), both arm64, and covers both requirements:
+Mesa 25.0.7 is the last release with OSMesa. It was first tested on macOS 27 (Xcode 27.2) and macOS 15.7.7 (Xcode 16.4), both arm64; CI now builds and tests it on every release platform. It covers both requirements:
 
 - **Thread safety without patches.** `osdemo/osmesa_mt_test.c` runs N threads. Each creates its own context and renders its own color into its own same-size buffer, which is the case that shared buffers before the fix. It then checks every pixel. Stock 25.0.7 passed every run (up to 64 threads, with llvmpipe and softpipe). The patched 18.3.6 crashed in about 1 run out of 15 with 8 threads.
 - **Mangling with a small patch.** `patches/mesa-25.0.7/mgl-namespace.patch` puts back the `USE_MGL_NAMESPACE` hooks that Mesa 19.2.2 removed. They are about 50 lines in `gl.h`, `glx.h`, `glapi.h`, `glapi_dispatch.c`, `glapi_getproc.c`, the dispatch generators and `include/meson.build`. `gl_mangle.h` is generated from the actual headers by running `patches/mesa-25.0.7/gl_mangle.h.in` with `sh` in `include/GL`. That template is the 18.3.6 generator with the GLES fix, extended to `GLES/glext.h` and `GLES2/gl2ext.h`, because some dispatch functions are declared only there. Built with `-DUSE_MGL_NAMESPACE`, `libOSMesa` exports no `gl*` symbols, only 1296 `mgl*` and 13 `OSMesa*`. A program linked with both OpenGL.framework and this OSMesa gets `glGetString` from Apple's `libGL.dylib` and `mglGetString` from OSMesa. The multithreaded test passes in that configuration too.
@@ -145,15 +145,14 @@ Paths given to native Windows programs (meson, ar, and `osmesa.pc`, whose output
 
 ### Remaining work
 
-- **Build system:** meson and ninja, plus Python 3 with `mako` and `PyYAML`.
 - **Exported symbols of the shared library:** on macOS, the dylib also exports all internal LLVM and Mesa symbols. The `osmesa.sym` version script is only used with GNU ld, so macOS needs an `-exported_symbols_list`. This only matters if `SHARED=1`.
 
 
 ## 7. Piglit on OSMesa (release gate)
 
-Piglit creates its GL contexts through its "framework" layer (`tests/util/piglit-framework-gl/`), over Waffle (GLX, EGL, WGL, CGL) or GLUT. None of them can create an OSMesa context, and our builds have no GLX or EGL. `patches/piglit-6865856/` (piglit at `6865856`, the commit used by Mesa 25.0's CI) has:
+Piglit creates its GL contexts through its "framework" layer (`tests/util/piglit-framework-gl/`), over Waffle (GLX, EGL, WGL, CGL) or GLUT. None of them can create an OSMesa context, and our builds have no GLX or EGL. `patches/piglit-<commit>/` (currently `patches/piglit-6865856/`, piglit at the commit used by Mesa 25.0's CI) has:
 
-- `osmesa-framework.patch`: adds `piglit_osmesa_framework.c`, selected with `-DPIGLIT_USE_OSMESA=ON` (which turns Waffle, GLUT, X11, GBM, Wayland, EGL, GLX, the GLES and Vulkan tests off), and the `osmesa` platform for `piglit run -p osmesa`. The test's "window" is an RGBA buffer in memory (`OSMesaCreateContextAttribs` and `OSMesaMakeCurrent`), with a core profile context if the test supports one, else a compatibility one, of the version it asks for. Swapping buffers only flushes, and `-fbo` renders to an FBO as Waffle's FBO framework does. OSMesa can't make debug, forward-compatible or multisample contexts, so those tests are skipped. `piglit-dispatch` gets every GL function from `OSMesaGetProcAddress`, which accepts the `gl*` names in a mangled build too (`patches/mesa-25.0.7/mgl-namespace.patch` makes `glapi_getproc.c` skip the leading `m`), so piglit itself needs no mangling. Every test links `OSMesa_LIBRARIES` in place of the GL library: `release/piglit.sh` makes `libOSMesaPiglit.so` from the archive's static OSMesa and LLVM, so that LLVM isn't linked into each of the ~2000 test programs.
+- `osmesa-framework.patch`: adds `piglit_osmesa_framework.c`, selected with `-DPIGLIT_USE_OSMESA=ON` (which turns Waffle, GLUT, X11, GBM, Wayland, EGL, GLX, the GLES and Vulkan tests off), and the `osmesa` platform for `piglit run -p osmesa`. The test's "window" is an RGBA buffer in memory (`OSMesaCreateContextAttribs` and `OSMesaMakeCurrent`), with a core profile context if the test supports one, else a compatibility one, of the version it asks for. Swapping buffers only flushes, and `-fbo` renders to an FBO as Waffle's FBO framework does. OSMesa can't make debug, forward-compatible or multisample contexts, so those tests are skipped. `piglit-dispatch` gets every GL function from `OSMesaGetProcAddress`, which accepts the `gl*` names in a mangled build too (`patches/mesa-25.0.7/mgl-namespace.patch` makes `glapi_getproc.c` skip the leading `m`), so piglit itself needs no mangling. Every test links `OSMesa_LIBRARIES` in place of the GL library: `release/piglit.sh` makes `libOSMesaPiglit.so` from the archive's static OSMesa and LLVM, so that LLVM isn't linked into each of the ~1600 test programs.
 - `disable-vs_in.patch`: Mesa's CI patch for piglit, which drops the generated `arb_vertex_attrib_64bit` vs_in tests, so that the test list is the one Mesa's expectations were made with.
 - `numpy2-reshape.patch`: numpy 2.5 removed `reshape()`'s `newshape` keyword, which piglit's test generators use at this commit.
-- `osmesa-fails*.txt`: our expected failures, on top of Mesa's: in general (single front buffer, no shader cache), per architecture, OS or platform (llvmpipe on AArch64, [#29](https://github.com/devernay/osmesa-install/issues/29); macOS, [#30](https://github.com/devernay/osmesa-install/issues/30)), and without `spirv-as`. One of them that passes fails the comparison, so that they don't go stale. `osmesa-passes.txt`: the minimum number of passing tests per profile and platform, which catches tests that skip instead of passing.
+- `osmesa-fails*.txt`: our expected failures, on top of Mesa's: in general (single front buffer, no shader cache), per architecture, OS or platform (llvmpipe on AArch64, [#29](https://github.com/devernay/osmesa-install/issues/29); macOS, [#30](https://github.com/devernay/osmesa-install/issues/30)), and without `spirv-as`. One of them that no longer fails as listed (the test passes, skips, or fails as Mesa expects) fails the comparison, so that they don't go stale. `osmesa-passes.txt`: the minimum number of passing tests per profile and platform, which catches tests that skip instead of passing.
