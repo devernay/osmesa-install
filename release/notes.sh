@@ -1,14 +1,21 @@
 #!/bin/bash
-# Release notes for TAG (osmesa-mesa-<mesa version>-llvm-<llvm version>), on stdout.
+# Release notes for TAG (osmesa-mesa-<mesa version>-llvm-<llvm version>[-r<N>]), on stdout.
 # Usage: release/notes.sh TAG
 set -eu
 tag=$1
 repo=${GITHUB_REPOSITORY:-devernay/osmesa-install}
-mesaversion=${tag#osmesa-mesa-}; mesaversion=${mesaversion%%-llvm-*}
-llvmversion=${tag##*-llvm-}
+. "$(dirname "$0")/tag.sh"
+parse_tag "$tag" || { echo "Error: TAG must be osmesa-mesa-<mesa version>-llvm-<llvm version>[-r<N>]" >&2; exit 1; }
 commit=${GITHUB_SHA:-$(git -C "$(dirname "$0")" rev-parse "$tag^{commit}" 2>/dev/null || echo "$tag")}
+base=${tag%-r$revision}
+revnote=
+if [ -n "$revision" ]; then
+    revnote="
+
+Revision $revision of [$base](https://github.com/$repo/releases/tag/$base): the same Mesa and LLVM versions, rebuilt; it supersedes $base, so pin this one in new projects. Releases that others pin are never modified."
+fi
 cat <<NOTES
-Prebuilt OSMesa: Mesa $mesaversion, static, mangled (mgl*), llvmpipe and softpipe, with GLU 9.0.1 and the static LLVM $llvmversion libraries it needs. Built by [release.yml](https://github.com/$repo/blob/$commit/.github/workflows/release.yml) from $commit.
+Prebuilt OSMesa: Mesa $mesaversion, static, mangled (mgl*), llvmpipe and softpipe, with GLU 9.0.1 and the static LLVM $llvmversion libraries it needs. Built by [release.yml](https://github.com/$repo/blob/$commit/.github/workflows/release.yml) from $commit.$revnote
 
 | Archive | Platform |
 |---|---|

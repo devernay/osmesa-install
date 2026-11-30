@@ -73,7 +73,8 @@ if [ -n "$missing" ]; then
     done
     exit 0
 fi
-# "Latest" only if no newer osmesa-mesa-* release exists (an older tag may be completed later)
+# "Latest" only if no newer osmesa-mesa-* release exists (an older tag may be completed later;
+# sort -V puts a revision -r<N> after its base tag)
 newest=$(gh release list --repo "$repo" --limit 100 --json tagName --jq '.[].tagName' | grep '^osmesa-mesa-' | sort -V | tail -n 1)
 latest=false
 [ "$newest" = "$tag" ] && latest=true

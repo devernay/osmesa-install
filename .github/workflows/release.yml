@@ -9,17 +9,18 @@ name: release
 # 2. osmesa-*: restores that LLVM from the cache, builds and tests OSMesa, GLU and the osdemos, and
 #    packages them with the LLVM libraries they need.
 #
-# - Tag osmesa-mesa-<mesa version>-llvm-<llvm version> (e.g. osmesa-mesa-25.0.7-llvm-19.1.7): builds
-#   every platform. Each platform adds its archives (with ARCHIVE.sha256) to the GitHub release as
-#   soon as they pass, the first one creating it as a pre-release, so that no binary is lost if
-#   another platform fails. The release job then checks every archive, writes SHA256SUMS and makes it
-#   a full release if every platform's archive is there (release/publish.sh, release/finalize.sh).
+# - Tag osmesa-mesa-<mesa version>-llvm-<llvm version>[-r<N>] (e.g. osmesa-mesa-25.0.7-llvm-19.1.7,
+#   or -r2 for a later release of the same versions, release/tag.sh): builds every platform. Each
+#   platform adds its archives (with ARCHIVE.sha256) to the GitHub release as soon as they pass, the
+#   first one creating it as a pre-release, so that no binary is lost if another platform fails.
+#   The release job then checks every archive, writes SHA256SUMS and makes it a full release if
+#   every platform's archive is there (release/publish.sh, release/finalize.sh).
 #   Fallback when GitHub's macOS runners are unavailable: set the repository variable
 #   CI_MACOS_ON_VM=1 before pushing the tag. The macOS jobs then don't run on tags, and
 #   release/macos-vm.sh --upload builds the macos14 archives in local macOS 14 VMs and adds them (it
 #   can also do so if the GitHub macOS jobs failed). The release stays a pre-release until the
-#   macos15 archives are added, by running this workflow on the tag once the runners are back (its
-#   Windows and Linux publish jobs then fail: their archives are already there, and kept).
+#   macos15 archives are added, by running this workflow on the tag once the runners are back. That
+#   run's publish jobs all fail after adding what's missing: the archives already there are kept.
 #   Likewise for Linux: CI_LINUX_LOCAL=1 skips the Linux jobs on tags, and release/linux-local.sh
 #   --upload builds the Linux archives in local rockylinux:9 containers (release/linux-build.sh,
 #   the same steps as the Linux jobs) and adds them.
@@ -210,7 +211,7 @@ jobs:
           - {arch: x86_64, runner: macos-15-intel, macos: macos15, target: '15.0'}
     env:
       MACOSX_DEPLOYMENT_TARGET: ${{ matrix.target }}
-      NAME: osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-${{ matrix.macos }}-${{ matrix.arch }}
+      NAME: osmesa-install-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-${{ matrix.macos }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
       # if the cache is missing (e.g. its save failed), osmesa-install.sh builds LLVM (LLVM_BUILD=auto)
@@ -284,7 +285,7 @@ jobs:
       run:
         shell: msys2 {0}
     env:
-      NAME: osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-windows-${{ matrix.msystem == 'UCRT64' && 'ucrt64' || 'clangarm64' }}-${{ matrix.arch }}
+      NAME: osmesa-install-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-windows-${{ matrix.msystem == 'UCRT64' && 'ucrt64' || 'clangarm64' }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
       # if the cache is missing (e.g. its save failed), osmesa-install.sh builds LLVM (LLVM_BUILD=auto)
@@ -359,7 +360,7 @@ jobs:
           - {arch: x86_64, runner: ubuntu-24.04}
           - {arch: aarch64, runner: ubuntu-24.04-arm}
     env:
-      NAME: osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-linux-${{ matrix.arch }}
+      NAME: osmesa-install-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-linux-${{ matrix.arch }}
     steps:
       - name: Install git (for actions/checkout)
         run: dnf install -y git
@@ -431,7 +432,9 @@ jobs:
           merge-multiple: true
       - name: Add the archives to the release
         run: |
-          test "$TAG" = "osmesa-mesa-$CI_MESA_VERSION-llvm-$CI_LLVM_VERSION"
+          . release/tag.sh
+          { parse_tag "$TAG" && test "$mesaversion-$llvmversion" = "$CI_MESA_VERSION-$CI_LLVM_VERSION"; } ||
+            { echo "::error::tag $TAG doesn't match Mesa $CI_MESA_VERSION and LLVM $CI_LLVM_VERSION"; exit 1; }
           ls assets/*.tar.xz || { echo "::error::no macOS archive was built"; exit 1; }
           bash release/publish.sh "$TAG" assets/*.tar.xz
 
@@ -455,7 +458,9 @@ jobs:
           merge-multiple: true
       - name: Add the archives to the release
         run: |
-          test "$TAG" = "osmesa-mesa-$CI_MESA_VERSION-llvm-$CI_LLVM_VERSION"
+          . release/tag.sh
+          { parse_tag "$TAG" && test "$mesaversion-$llvmversion" = "$CI_MESA_VERSION-$CI_LLVM_VERSION"; } ||
+            { echo "::error::tag $TAG doesn't match Mesa $CI_MESA_VERSION and LLVM $CI_LLVM_VERSION"; exit 1; }
           ls assets/*.tar.xz || { echo "::error::no Windows archive was built"; exit 1; }
           bash release/publish.sh "$TAG" assets/*.tar.xz
 
@@ -479,7 +484,9 @@ jobs:
           merge-multiple: true
       - name: Add the archives to the release
         run: |
-          test "$TAG" = "osmesa-mesa-$CI_MESA_VERSION-llvm-$CI_LLVM_VERSION"
+          . release/tag.sh
+          { parse_tag "$TAG" && test "$mesaversion-$llvmversion" = "$CI_MESA_VERSION-$CI_LLVM_VERSION"; } ||
+            { echo "::error::tag $TAG doesn't match Mesa $CI_MESA_VERSION and LLVM $CI_LLVM_VERSION"; exit 1; }
           ls assets/*.tar.xz || { echo "::error::no Linux archive was built"; exit 1; }
           bash release/publish.sh "$TAG" assets/*.tar.xz
 

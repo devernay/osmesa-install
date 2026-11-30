@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Shared by the local release fallbacks, release/macos-vm.sh and release/linux-local.sh (sourced).
 # The caller sets OS (the archive's OS part: macos14 or linux), DEFAULT_ARCHS and DEFAULT_WORK, then calls, in order:
-#   init "$@"           parses [--upload] [TAG]; sets upload, tag, mesaversion, llvmversion, WORK, ARCHS
+#   init "$@"           parses [--upload] [TAG]; sets upload, tag, mesaversion, llvmversion, revision, WORK, ARCHS
 #   resolve_source      sets commit: the tag, or HEAD for a test build (without --upload)
 #   skip_published      with --upload: drops the architectures already in the release
 #   prepare_sources     $WORK/src (git archive $commit), $WORK/dl (tarballs, kept), $WORK/out
@@ -12,6 +12,8 @@ set -eu
 set -o pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=release/tag.sh
+. "$repo/release/tag.sh"
 github_repo=devernay/osmesa-install
 gluversion=9.0.1
 demoversion=8.4.0
@@ -27,11 +29,7 @@ init() {
     mesaversion=$(sed -n 's/^  CI_MESA_VERSION: *//p' "$wf")
     llvmversion=$(sed -n 's/^  CI_LLVM_VERSION: *//p' "$wf")
     tag="${1:-osmesa-mesa-$mesaversion-llvm-$llvmversion}"
-    case "$tag" in
-        osmesa-mesa-*-llvm-*)
-            mesaversion=${tag#osmesa-mesa-}; mesaversion=${mesaversion%%-llvm-*}; llvmversion=${tag##*-llvm-};;
-        *) die "TAG must be osmesa-mesa-<mesa version>-llvm-<llvm version>";;
-    esac
+    parse_tag "$tag" || die "TAG must be osmesa-mesa-<mesa version>-llvm-<llvm version>[-r<N>]"
     WORK=${WORK:-$DEFAULT_WORK}
     ARCHS=${ARCHS:-$DEFAULT_ARCHS}
     MIN_FREE_GB=${MIN_FREE_GB:-30}
