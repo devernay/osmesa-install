@@ -16,8 +16,10 @@ name: release
 #   a full release if every platform's archive is there (release/publish.sh, release/finalize.sh).
 #   Fallback when GitHub's macOS runners are unavailable: set the repository variable
 #   CI_MACOS_ON_VM=1 before pushing the tag. The macOS jobs then don't run on tags, and
-#   release/macos-vm.sh --upload builds the macOS archives in local macOS 14 VMs and adds them. It
-#   can also add the macOS archives if the GitHub macOS jobs failed.
+#   release/macos-vm.sh --upload builds the macos14 archives in local macOS 14 VMs and adds them (it
+#   can also do so if the GitHub macOS jobs failed). The release stays a pre-release until the
+#   macos15 archives are added, by running this workflow on the tag once the runners are back (its
+#   Windows and Linux publish jobs then fail: their archives are already there, and kept).
 #   Likewise for Linux: CI_LINUX_LOCAL=1 skips the Linux jobs on tags, and release/linux-local.sh
 #   --upload builds the Linux archives in local rockylinux:9 containers (release/linux-build.sh,
 #   the same steps as the Linux jobs) and adds them.
@@ -47,14 +49,14 @@ env:
   CI_MESA_VERSION: 25.0.7
   CI_LLVM_VERSION: 19.1.7
   # Bump when the LLVM build in osmesa-install.sh changes, to rebuild the cached LLVMs.
-  CI_LLVM_CACHE_VERSION: v1
+  CI_LLVM_CACHE_VERSION: v2
 
 jobs:
   ##################################################################################################
   # Stage 1: LLVM
 
   llvm-macos:
-    name: LLVM, macOS ${{ matrix.arch }}
+    name: LLVM, macOS ${{ matrix.arch }} (target ${{ matrix.target }})
     # with CI_MACOS_ON_VM=1, not on tags: the macOS release archives are built by release/macos-vm.sh
     if: (github.ref_type != 'tag' || vars.CI_MACOS_ON_VM != '1') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ${{ matrix.runner }}
@@ -63,10 +65,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {arch: arm64, runner: macos-15}
-          - {arch: x86_64, runner: macos-15-intel}
+          # macos14: MACOSX_DEPLOYMENT_TARGET 14.0 (the VFX Reference Platform's), macos15: 15.0,
+          # both built on GitHub's oldest macOS runners (macOS 15)
+          - {arch: arm64, runner: macos-15, macos: macos14, target: '14.0'}
+          - {arch: x86_64, runner: macos-15-intel, macos: macos14, target: '14.0'}
+          - {arch: arm64, runner: macos-15, macos: macos15, target: '15.0'}
+          - {arch: x86_64, runner: macos-15-intel, macos: macos15, target: '15.0'}
     env:
-      MACOSX_DEPLOYMENT_TARGET: '14.0'
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
       - name: Look for a cached LLVM
@@ -98,9 +104,16 @@ jobs:
           key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
 
   llvm-windows:
-    name: LLVM, Windows x86_64 (MSYS2 UCRT64)
+    name: LLVM, Windows ${{ matrix.arch }} (MSYS2 ${{ matrix.msystem }})
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: windows-2025
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # UCRT64: MinGW-w64 gcc and libstdc++; CLANGARM64: clang and libc++
+          - {arch: x86_64, msystem: UCRT64, runner: windows-2025, compilers: 'gcc:p binutils:p', cc: gcc, cxx: g++}
+          - {arch: aarch64, msystem: CLANGARM64, runner: windows-11-arm, compilers: 'clang:p lld:p', cc: clang, cxx: clang++}
     # building LLVM takes 1.5-2 h on a Windows runner
     timeout-minutes: 360
     defaults:
@@ -113,16 +126,16 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
-          key: release-windows-ucrt64-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
+          key: release-windows-${{ matrix.msystem == 'UCRT64' && 'ucrt64' || 'clangarm64' }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
           lookup-only: true
       - uses: msys2/setup-msys2@v2
         if: steps.llvm-cache.outputs.cache-hit != 'true'
         with:
-          msystem: UCRT64
+          msystem: ${{ matrix.msystem }}
           update: true
           cache: true
           install: make patch diffutils tar xz curl
-          pacboy: gcc:p binutils:p cmake:p python:p
+          pacboy: ${{ matrix.compilers }} cmake:p python:p
       - name: Build LLVM
         if: steps.llvm-cache.outputs.cache-hit != 'true'
         run: |
@@ -130,7 +143,7 @@ jobs:
           mkdir -p build "$HOME/osmesa" "$llvm"
           cd build
           env OSMESA_VERSION=$CI_MESA_VERSION LLVM_VERSION=$CI_LLVM_VERSION OSMESA_PREFIX="$HOME/osmesa" LLVM_PREFIX="$llvm" \
-              BUILD_OSMESA=0 BUILD_GLU=0 BUILD_OSDEMO=0 MKJOBS=$(nproc) \
+              CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} BUILD_OSMESA=0 BUILD_GLU=0 BUILD_OSDEMO=0 MKJOBS=$(nproc) \
               bash ../osmesa-install.sh
       - name: Cache LLVM
         if: steps.llvm-cache.outputs.cache-hit != 'true'
@@ -179,7 +192,7 @@ jobs:
   # Stage 2: OSMesa, with the cached LLVM
 
   osmesa-macos:
-    name: OSMesa, macOS ${{ matrix.arch }}
+    name: OSMesa, macOS ${{ matrix.arch }} (target ${{ matrix.target }})
     needs: llvm-macos
     # also when the other architecture's LLVM failed (LLVM is then built here if not cached)
     if: ${{ !cancelled() && needs.llvm-macos.result != 'skipped' }}
@@ -189,11 +202,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {arch: arm64, runner: macos-15}
-          - {arch: x86_64, runner: macos-15-intel}
+          # macos14: MACOSX_DEPLOYMENT_TARGET 14.0 (the VFX Reference Platform's), macos15: 15.0,
+          # both built on GitHub's oldest macOS runners (macOS 15)
+          - {arch: arm64, runner: macos-15, macos: macos14, target: '14.0'}
+          - {arch: x86_64, runner: macos-15-intel, macos: macos14, target: '14.0'}
+          - {arch: arm64, runner: macos-15, macos: macos15, target: '15.0'}
+          - {arch: x86_64, runner: macos-15-intel, macos: macos15, target: '15.0'}
     env:
-      MACOSX_DEPLOYMENT_TARGET: '14.0'
-      NAME: osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-macos-${{ matrix.arch }}
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.target }}
+      NAME: osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-${{ matrix.macos }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
       # if the cache is missing (e.g. its save failed), osmesa-install.sh builds LLVM (LLVM_BUILD=auto)
@@ -251,15 +268,23 @@ jobs:
           if-no-files-found: error
 
   osmesa-windows:
-    name: OSMesa, Windows x86_64 (MSYS2 UCRT64)
+    name: OSMesa, Windows ${{ matrix.arch }} (MSYS2 ${{ matrix.msystem }})
     needs: llvm-windows
-    runs-on: windows-2025
+    # also when the other architecture's LLVM failed (LLVM is then built here if not cached)
+    if: ${{ !cancelled() && needs.llvm-windows.result != 'skipped' }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x86_64, msystem: UCRT64, runner: windows-2025, compilers: 'gcc:p binutils:p', cc: gcc, cxx: g++}
+          - {arch: aarch64, msystem: CLANGARM64, runner: windows-11-arm, compilers: 'clang:p lld:p', cc: clang, cxx: clang++}
     timeout-minutes: 360 # about 10 min, plus LLVM if its cache is missing
     defaults:
       run:
         shell: msys2 {0}
     env:
-      NAME: osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-windows-ucrt64-x86_64
+      NAME: osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-windows-${{ matrix.msystem == 'UCRT64' && 'ucrt64' || 'clangarm64' }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
       # if the cache is missing (e.g. its save failed), osmesa-install.sh builds LLVM (LLVM_BUILD=auto)
@@ -267,16 +292,16 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
-          key: release-windows-ucrt64-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
+          key: release-windows-${{ matrix.msystem == 'UCRT64' && 'ucrt64' || 'clangarm64' }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: UCRT64
+          msystem: ${{ matrix.msystem }}
           update: true
           cache: true
           install: >-
             make patch diffutils tar xz curl bison flex autoconf automake libtool
           pacboy: >-
-            gcc:p binutils:p pkgconf:p cmake:p meson:p ninja:p
+            ${{ matrix.compilers }} pkgconf:p cmake:p meson:p ninja:p
             python:p python-mako:p python-yaml:p python-packaging:p
             zlib:p freeglut:p
       - name: Build OSMesa, GLU and osdemo
@@ -285,18 +310,21 @@ jobs:
           mkdir -p build "$HOME/osmesa" "$llvm"
           cd build
           env OSMESA_VERSION=$CI_MESA_VERSION LLVM_VERSION=$CI_LLVM_VERSION OSMESA_PREFIX="$HOME/osmesa" LLVM_PREFIX="$llvm" \
-              PYTHON="$MSYSTEM_PREFIX/bin/python3" MKJOBS=$(nproc) \
+              CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} PYTHON="$MSYSTEM_PREFIX/bin/python3" MKJOBS=$(nproc) \
               bash ../osmesa-install.sh
       - name: Check the libraries
         run: |
           lib="$HOME/osmesa/lib"
-          test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T gl[A-Z]' || true)" = 0
-          test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T mgl[A-Z]' || true)" -gt 1000
-          test "$(nm -g "$lib/libMangledGLU.a" 2>/dev/null | grep -c ' T glu[A-Z]' || true)" = 0
-          # the test programs only need Windows system DLLs (no MSYS2 DLLs)
+          # binutils (UCRT64) or LLVM's tools (CLANGARM64)
+          nm=$(command -v nm || command -v llvm-nm); objdump=$(command -v objdump || command -v llvm-objdump)
+          test "$($nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T gl[A-Z]' || true)" = 0
+          test "$($nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T mgl[A-Z]' || true)" -gt 1000
+          test "$($nm -g "$lib/libMangledGLU.a" 2>/dev/null | grep -c ' T glu[A-Z]' || true)" = 0
+          # the test programs only need Windows system DLLs (no MSYS2 DLLs), and are for this architecture
           for f in osdemo osdemo16 osdemo32 osmesa_mt_test; do
             p=$(ls build/mesa-demos-*/src/osdemos/$f.exe)
-            deps=$(objdump -p "$p" | sed -n 's/^\s*DLL Name: //p')
+            file "$p" | grep -E "${{ matrix.arch == 'aarch64' && 'Aarch64|ARM64' || 'x86-64' }}"
+            deps=$($objdump -p "$p" | sed -n 's/^\s*DLL Name: //p')
             echo "$f:" $deps
             if echo "$deps" | grep -viE '^(kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|uuid|ws2_32|psapi|dbghelp|ntdll|bcrypt|synchronization|msvcrt|ucrtbase|opengl32|api-ms-win-.*)\.dll$'; then
               echo "::error::$f depends on non-system DLLs"; exit 1
@@ -305,9 +333,9 @@ jobs:
       - name: Package
         run: |
           mkdir -p out
-          echo "  Windows Server 2025 runner, MSYS2 UCRT64, $(gcc --version | head -1), for Windows 10 and later" > "out/$NAME.buildinfo"
+          echo "  ${{ matrix.runner }} runner, MSYS2 ${{ matrix.msystem }}, $(${{ matrix.cc }} --version | head -1), for ${{ matrix.arch == 'aarch64' && 'Windows 11 on ARM' || 'Windows 10 and later' }}" > "out/$NAME.buildinfo"
           bash release/package.sh "$NAME" "$HOME/osmesa" "$PWD/llvm-$CI_LLVM_VERSION" build out \
-              "Windows 10 and later, x86_64, MSYS2 UCRT64 (MinGW-w64 gcc, UCRT)"
+              "${{ matrix.arch == 'aarch64' && 'Windows 11 on ARM, ARM64, MSYS2 CLANGARM64 (clang, libc++, UCRT)' || 'Windows 10 and later, x86_64, MSYS2 UCRT64 (MinGW-w64 gcc, UCRT)' }}"
           tar tJf "out/$NAME.tar.xz" | sed -n 1,40p
       - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request'
@@ -398,7 +426,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
-          pattern: '*-macos-*'
+          pattern: '*-macos1*'
           path: assets
           merge-multiple: true
       - name: Add the archives to the release
@@ -410,7 +438,7 @@ jobs:
   publish-windows:
     name: Publish, Windows
     needs: osmesa-windows
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/osmesa-mesa-') && needs.osmesa-windows.result == 'success' }}
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/osmesa-mesa-') && needs.osmesa-windows.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -425,7 +453,7 @@ jobs:
           pattern: '*-windows-*'
           path: assets
           merge-multiple: true
-      - name: Add the archive to the release
+      - name: Add the archives to the release
         run: |
           test "$TAG" = "osmesa-mesa-$CI_MESA_VERSION-llvm-$CI_LLVM_VERSION"
           ls assets/*.tar.xz || { echo "::error::no Windows archive was built"; exit 1; }
@@ -474,7 +502,7 @@ jobs:
           # release/macos-vm.sh --upload or release/linux-local.sh --upload adds them and finalizes
           ALLOW_MISSING=
           if [ "${{ vars.CI_MACOS_ON_VM }}" = 1 ]; then
-            ALLOW_MISSING="$ALLOW_MISSING macos-arm64 macos-x86_64"
+            ALLOW_MISSING="$ALLOW_MISSING macos14-arm64 macos14-x86_64 macos15-arm64 macos15-x86_64"
           fi
           if [ "${{ vars.CI_LINUX_LOCAL }}" = 1 ]; then
             ALLOW_MISSING="$ALLOW_MISSING linux-x86_64 linux-aarch64"

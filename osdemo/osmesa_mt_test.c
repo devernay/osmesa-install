@@ -15,6 +15,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 #define W 256
 #define H 256
@@ -26,7 +27,7 @@ static pthread_mutex_t failures_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static void *render(void *arg)
 {
-    int id = (int)(long)arg;
+    int id = (int)(intptr_t)arg;
     int attribs[16] = { OSMESA_FORMAT, OSMESA_RGBA, OSMESA_DEPTH_BITS, 24,
                         OSMESA_PROFILE, OSMESA_COMPAT_PROFILE, 0 };
     int thread_driver = driver == 2 ? id % 2 : driver;
@@ -113,7 +114,7 @@ int main(int argc, char **argv)
         driver = atoi(argv[3]);
     threads = (pthread_t *)malloc(nthreads * sizeof(pthread_t));
     for (i = 0; i < nthreads; i++)
-        pthread_create(&threads[i], NULL, render, (void *)(long)i);
+        pthread_create(&threads[i], NULL, render, (void *)(intptr_t)i);
     for (i = 0; i < nthreads; i++)
         pthread_join(threads[i], NULL);
     printf("%d threads x %d iterations, driver %d: %s (%d failing threads)\n", nthreads, iterations, driver,

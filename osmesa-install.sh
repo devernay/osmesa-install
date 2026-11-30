@@ -565,6 +565,12 @@ if [ "$osmesadriver" = 3 ] || [ "$osmesadriver" = 4 ]; then
                      cmakegen="MSYS Makefiles"
                      #cmake_archflags="-DLLVM_ENABLE_CXX1Y=ON" # is that really what we want???????
                      cmake_archflags="-DLLVM_USE_CRT_DEBUG=MTd -DLLVM_USE_CRT_RELEASE=MT"
+                     # With "MSYS Makefiles", LLVM's host triple comes from config.guess, run by
+                     # MSYS2's shell, which is x86_64 (emulated) on Windows ARM64: LLVM would then
+                     # only have the X86 target, and llvmpipe would JIT x86 code and crash
+                     if [ "${MSYSTEM_CARCH:-}" = aarch64 ]; then
+                         cmake_archflags="$cmake_archflags -DLLVM_HOST_TRIPLE=aarch64-w64-windows-gnu"
+                     fi
                      llvm_patches="msys2_add_pi.patch"
                      ;;
             esac
@@ -1177,6 +1183,15 @@ elif [ "$use_meson" = 1 ]; then
         # llvmpipe (also includes softpipe, which can be selected at run-time)
         mesonopts="$mesonopts -Dgallium-drivers=llvmpipe,softpipe -Dllvm=enabled -Dshared-llvm=disabled"
         echo "llvm-config = '$(nativepath "$llvmconfigbinary")'" >> meson-native.ini
+        case "$osname" in
+            Msys*|MSYS*|MINGW*)
+                # On Windows, Mesa looks LLVM up with method "auto", whose CMake lookup comes
+                # first and ignores llvm-config: on GitHub's Windows ARM runner it found the
+                # MSVC-built LLVM of Visual Studio (libcmt, DIA SDK...) instead of ours. Without
+                # CMake for meson, LLVM is found with our llvm-config, as on Linux and macOS.
+                echo "cmake = 'false'" >> meson-native.ini
+                ;;
+        esac
     fi
     mesonflags=
     if [ "$mangled" = 1 ]; then
@@ -1276,11 +1291,16 @@ elif [ "$use_meson" = 1 ]; then
                 osmesalibsprivate="$osmesalibsprivate -lsynchronization -lws2_32"
                 ;;
         esac
-        if [ "$osname" = Darwin ]; then
-            osmesalibsprivate="$osmesalibsprivate -lc++"
-        else
-            osmesalibsprivate="$osmesalibsprivate -lstdc++"
-        fi
+        # the C++ runtime: libc++ on macOS and with MSYS2's clang (CLANG* systems, e.g.
+        # CLANGARM64), as in release/package.sh; libstdc++ elsewhere
+        case "$osname:${MSYSTEM:-}" in
+            Darwin:*|*:CLANG*)
+                osmesalibsprivate="$osmesalibsprivate -lc++"
+                ;;
+            *)
+                osmesalibsprivate="$osmesalibsprivate -lstdc++"
+                ;;
+        esac
         # (on Windows, a native path: pkg-config's output is passed as is to the native compiler)
         cat > "$osmesaprefix/lib/pkgconfig/osmesa.pc" <<EOF
 prefix=$(nativepath "$osmesaprefix")
@@ -1349,7 +1369,14 @@ if [ "$mangled" = 1 ]; then
      CPPFLAGS=-DUSE_MGL_NAMESPACE"
 fi
 
-env PKG_CONFIG_PATH="${osmesaprefix}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}" ./configure ${confopts} CFLAGS="$CFLAGS" CXXFLAGS="$CXXFLAGS"
+# GLU's C++ uses "register", an error with C++17, the default of recent clang (e.g. MSYS2
+# CLANGARM64): accept it where the compiler knows -Wno-register (older ones don't need it;
+# -Werror, because clang only warns about an unknown warning option)
+glucxxflags="$CXXFLAGS"
+if echo 'int main() { return 0; }' | $CXX -Werror -Wno-register -x c++ -c -o /dev/null - >/dev/null 2>&1; then
+    glucxxflags="$glucxxflags -Wno-register"
+fi
+env PKG_CONFIG_PATH="${osmesaprefix}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}" ./configure ${confopts} CFLAGS="$CFLAGS" CXXFLAGS="$glucxxflags"
 make -j"${mkjobs}"
 
 echo "* installing GLU..."

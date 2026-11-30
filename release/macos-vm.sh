@@ -1,6 +1,7 @@
 #!/bin/bash
-# Fallback for when GitHub's macOS runners are unavailable: build the macOS release archives (arm64
-# and x86_64) in throwaway macOS 14 Sonoma tart VMs, and optionally upload them to the GitHub release
+# Fallback for when GitHub's macOS runners are unavailable: build the macos14 release archives
+# (arm64 and x86_64, MACOSX_DEPLOYMENT_TARGET=14.0) in throwaway macOS 14 Sonoma tart VMs (not the
+# macos15 ones, whose osdemo test needs macOS 15), and optionally upload them to the GitHub release
 # made by .github/workflows/release.yml with the repository variable CI_MACOS_ON_VM=1 (which then
 # builds and publishes only Windows and Linux). See "Making a release" in README.md.
 #
@@ -28,7 +29,8 @@
 # MAX_LOAD (number of CPUs: each VM waits until the host load average is below it), MIN_FREE_GB (30:
 # and until that much disk space is free).
 
-OS=macos
+# the VM is macOS 14, so it can build (and test) only the macos14 archives (target 14.0)
+OS=macos14
 OSNAME=macOS
 DEFAULT_ARCHS="arm64 x86_64"
 DEFAULT_WORK=/tmp/osmesa-macos-vm
@@ -124,7 +126,7 @@ for f in osdemo osdemo16 osdemo32 osmesa_mt_test; do
     fi
 done
 
-name="osmesa-install-$tag-macos-$arch"
+name="osmesa-install-$tag-$os-$arch"
 echo "  macOS $(sw_vers -productVersion) tart VM (cirruslabs macos-sonoma-base), Command Line Tools $(pkgutil --pkg-info=com.apple.pkg.CLTools_Executables | sed -n 's/^version: //p'), $(basename "$sdk"), Apple clang $(clang -dumpversion), $([ "$arch" = x86_64 ] && echo 'x86_64 under Rosetta, ')Python build tools from PyPI, MACOSX_DEPLOYMENT_TARGET=$deploymenttarget, osmesa-install $commit (release/macos-vm.sh)" > "$w/out/$name.buildinfo"
 arch -$arch /usr/bin/env MACOSX_DEPLOYMENT_TARGET=$deploymenttarget \
     /bin/bash ../src/release/package.sh "$name" "$HOME/osmesa" "$HOME/llvm" . "$w/out" \
@@ -139,6 +141,7 @@ commit=$commit
 mesaversion=$mesaversion
 llvmversion=$llvmversion
 deploymenttarget=$deploymenttarget
+os=$OS
 mkjobs=$MKJOBS
 EOF
 
