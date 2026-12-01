@@ -37,7 +37,8 @@ PIGLIT_COMMIT=68658566da1c9cd6a378b5ca36999617e26440e7
 PIGLIT_URL=https://gitlab.freedesktop.org/mesa/piglit.git
 # applied in this order, from patches/piglit-<first 7 characters of PIGLIT_COMMIT>/ (which also has
 # our expectations)
-PIGLIT_PATCHES="osmesa-framework.patch disable-vs_in.patch numpy2-reshape.patch"
+PIGLIT_PATCHES="osmesa-framework.patch disable-vs_in.patch numpy2-reshape.patch htobe32-fallback.patch
+    sample-mask-simple-percent.patch"
 # the Mesa release whose CI expectations are used: PIGLIT_COMMIT and the patches are pinned to it
 MESA_VERSION=25.0.7
 MESA_SHA256=592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6
@@ -265,7 +266,7 @@ do_compare() {
           --skips "$e/llvmpipe-skips.txt" --skips "$e/all-skips.txt")
     # ours: failures with OSMesa that Mesa's CI (with a window system, on x86_64 Linux) doesn't
     # have, in general (osmesa-fails.txt) and per architecture, OS or platform
-    # (osmesa-fails-aarch64.txt, -macos, -linux-aarch64...); an entry that no longer fails as
+    # (osmesa-fails-aarch64.txt, -linux-aarch64...); an entry that no longer fails as
     # listed (passes, skips, or fails as Mesa expects) is an error
     for suffix in "" "-${plat#*-}" "-${plat%%-*}" "-$plat"; do
         f=$patchdir/osmesa-fails$suffix.txt

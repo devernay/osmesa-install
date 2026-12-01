@@ -1,0 +1,19 @@
+builtin-gl-sample-mask-simple passes its shader template to asprintf() with a bare "% 16" in it:
+an invalid conversion (undefined behavior). glibc prints it as is; Apple's libc reads "% 16, 0)"
+as a conversion and prints zeros in its place, so the GLSL doesn't compile and the test fails on
+macOS (https://github.com/devernay/osmesa-install/issues/30). Escape it as "%% 16".
+Not yet reported upstream; draft in https://github.com/devernay/osmesa-install/issues/42
+
+diff --git a/tests/spec/arb_sample_shading/execution/builtin-gl-sample-mask-simple.cpp b/tests/spec/arb_sample_shading/execution/builtin-gl-sample-mask-simple.cpp
+index c91d8b9..6e1ebe2 100644
+--- a/tests/spec/arb_sample_shading/execution/builtin-gl-sample-mask-simple.cpp
++++ b/tests/spec/arb_sample_shading/execution/builtin-gl-sample-mask-simple.cpp
+@@ -76,7 +76,7 @@ compile_shader(void)
+ 		"#version 130 \n"
+ 		"%s \n"
+ 		"uniform %s tex; \n"
+-		"#define fetch(i) (texelFetch(tex, ivec2(int(gl_FragCoord.y/8) * 16 + int(gl_FragCoord.x/8) % 16, 0)%s)) \n"
++		"#define fetch(i) (texelFetch(tex, ivec2(int(gl_FragCoord.y/8) * 16 + int(gl_FragCoord.x/8) %% 16, 0)%s)) \n"
+ 		"uniform int samples; \n"
+ 		"out vec4 out_color; \n"
+ 		"void main() \n"

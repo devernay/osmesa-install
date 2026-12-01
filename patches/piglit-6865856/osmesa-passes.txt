@@ -8,4 +8,4 @@ sanity        linux-aarch64   28
 sanity        macos-aarch64   28
 llvmpipe_gl   linux-x86_64    6220
 llvmpipe_gl   linux-aarch64   6215
-llvmpipe_gl   macos-aarch64   6209
+llvmpipe_gl   macos-aarch64   6218
