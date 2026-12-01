@@ -338,6 +338,26 @@ jobs:
           bash release/package.sh "$NAME" "$HOME/osmesa" "$PWD/llvm-$CI_LLVM_VERSION" build out \
               "${{ matrix.arch == 'aarch64' && 'Windows 11 on ARM, ARM64, MSYS2 CLANGARM64 (clang, libc++, UCRT)' || 'Windows 10 and later, x86_64, MSYS2 UCRT64 (MinGW-w64 gcc, UCRT)' }}"
           tar tJf "out/$NAME.tar.xz" | sed -n 1,40p
+      - name: Test the archive with its link-flags.txt
+        run: |
+          # link a C test program against the unpacked archive as a user of the archive would:
+          # -static (as the plug-ins link) and only its link-flags.txt, plus -lpthread, which the
+          # test program itself uses. The C driver adds no C++ runtime or unwinder, so this catches
+          # one missing from link-flags.txt (-lc++, -lstdc++, -lunwind). Then link it again with the
+          # C++ driver, like a C++ plug-in, and run both (8 threads, llvmpipe and softpipe).
+          set -e
+          t=$(mktemp -d)
+          tar xJf "out/$NAME.tar.xz" -C "$t"
+          a="$t/$NAME"
+          flags=$(cat "$a/link-flags.txt")
+          ${{ matrix.cc }} -DMANGLED -c osdemo/osmesa_mt_test.c -o "$t/linktest.o" -I"$a/osmesa/include"
+          for driver in ${{ matrix.cc }} ${{ matrix.cxx }}; do
+            if ! $driver "$t/linktest.o" -o "$t/linktest-$driver.exe" -static -L"$a/osmesa/lib" -L"$a/llvm/lib" $flags -lpthread; then
+              echo "::error::linking with $driver and the archive's link-flags.txt failed (system libraries: $(tr ' ' '\n' < "$a/link-flags.txt" | grep -v -- -lLLVM | tr '\n' ' '))"
+              exit 1
+            fi
+            "$t/linktest-$driver.exe" 8 20 2
+          done
       - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request'
         with:
