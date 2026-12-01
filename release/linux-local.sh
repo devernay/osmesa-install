@@ -5,8 +5,9 @@
 # release. See "Making a release" in README.md.
 #
 # Usage: release/linux-local.sh [--upload] [TAG]
-#   TAG: osmesa-mesa-<mesa version>-llvm-<llvm version> (default: the versions in release.yml). The
-#        sources are "git archive TAG" (or HEAD if the tag doesn't exist yet and --upload isn't given).
+#   TAG: osmesa-mesa-<mesa version>-llvm-<llvm version>[-r<N>] (default: the versions in release.yml,
+#        without revision). The sources are "git archive TAG" (or HEAD if the tag doesn't exist yet
+#        and --upload isn't given).
 #   --upload: add the archives, with ARCHIVE.sha256, to the release TAG with gh (see
 #        release/publish.sh and release/finalize.sh), and make it a full release if every platform is
 #        there. Architectures already in the release (built on GitHub) are skipped. Without it, the

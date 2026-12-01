@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Shared by the local release fallbacks, release/macos-vm.sh and release/linux-local.sh (sourced).
-# The caller sets OS (macos or linux), DEFAULT_ARCHS and DEFAULT_WORK, then calls, in order:
-#   init "$@"           parses [--upload] [TAG]; sets upload, tag, mesaversion, llvmversion, WORK, ARCHS
+# The caller sets OS (the archive's OS part: macos14 or linux), DEFAULT_ARCHS and DEFAULT_WORK, then calls, in order:
+#   init "$@"           parses [--upload] [TAG]; sets upload, tag, mesaversion, llvmversion, revision, WORK, ARCHS
 #   resolve_source      sets commit: the tag, or HEAD for a test build (without --upload)
 #   skip_published      with --upload: drops the architectures already in the release
 #   prepare_sources     $WORK/src (git archive $commit), $WORK/dl (tarballs, kept), $WORK/out
@@ -12,10 +12,12 @@ set -eu
 set -o pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=release/tag.sh
+. "$repo/release/tag.sh"
 github_repo=devernay/osmesa-install
 gluversion=9.0.1
 demoversion=8.4.0
-PLATFORMS="macos-arm64 macos-x86_64 windows-ucrt64-x86_64 linux-x86_64 linux-aarch64"
+PLATFORMS="macos14-arm64 macos14-x86_64 macos15-arm64 macos15-x86_64 windows-ucrt64-x86_64 windows-clangarm64-aarch64 linux-x86_64 linux-aarch64"
 
 log() { echo "[$(date '+%F %T')] $*"; }
 die() { echo "Error: $*" >&2; exit 1; }
@@ -27,11 +29,7 @@ init() {
     mesaversion=$(sed -n 's/^  CI_MESA_VERSION: *//p' "$wf")
     llvmversion=$(sed -n 's/^  CI_LLVM_VERSION: *//p' "$wf")
     tag="${1:-osmesa-mesa-$mesaversion-llvm-$llvmversion}"
-    case "$tag" in
-        osmesa-mesa-*-llvm-*)
-            mesaversion=${tag#osmesa-mesa-}; mesaversion=${mesaversion%%-llvm-*}; llvmversion=${tag##*-llvm-};;
-        *) die "TAG must be osmesa-mesa-<mesa version>-llvm-<llvm version>";;
-    esac
+    parse_tag "$tag" || die "TAG must be osmesa-mesa-<mesa version>-llvm-<llvm version>[-r<N>]"
     WORK=${WORK:-$DEFAULT_WORK}
     ARCHS=${ARCHS:-$DEFAULT_ARCHS}
     MIN_FREE_GB=${MIN_FREE_GB:-30}

@@ -131,17 +131,20 @@ Code that uses OSMesa can be C++20 either way. The installed headers (`GL/gl_man
 
 Not tested: gcc in C++20 mode, and LLVM itself built as C++20 (it is C++17 by default, which doesn't matter for code using it).
 
-### Windows (MSYS2 MINGW64)
+### Windows (MSYS2: MINGW64, UCRT64, CLANGARM64)
 
-Mesa 25.0.7 builds with meson and MinGW gcc. The script works around five Windows-specific problems (the SCons build of Mesa 18.3.6 needs Python 2, which MSYS2 no longer has):
+Mesa 25.0.7 builds with meson, with MinGW gcc (MINGW64, UCRT64) or clang (CLANGARM64, Windows on ARM). The script works around these Windows-specific problems (the SCons build of Mesa 18.3.6 needs Python 2, which MSYS2 no longer has):
 
 - **Windows platform:** meson is run with `-Dplatforms=windows`. Only then does Mesa define `_GLAPI_NO_EXPORTS` for libmesa, without which `osmesa.dll` fails to link (`__imp__mesa_glapi_get_context`, ...).
 - **DLL exports:** `osmesa.def.in` and libgl-gdi's `opengl32.def.in` list the `gl*` functions, which don't exist in a mangled build (`cannot export glAccum`). They are renamed to `mgl*`, as `mgl_export.patch` does for SCons.
 - **GL headers:** Mesa doesn't install `GL/gl.h`, `glext.h`, ... on Windows, because it expects the system's. Without them, GLU builds against MinGW's GL 1.1 `gl.h`, and there is no `gl_mangle.h`. The script copies Mesa's headers (and `KHR/khrplatform.h`) to the prefix.
 - **dllimport:** GLU's `glu.h` declares `GLAPI __declspec(dllimport)` whenever `_DLL` is defined, which MinGW does. That also applies to the OSMesa functions declared after it, and breaks linking with the static libraries (`__imp_mgluNewQuadric`, `__imp_OSMesaMakeCurrent`). For static builds, dllimport is only used if `GLU_DLL` is defined.
-- **System libraries:** programs linking the static library also need `-lsynchronization` (`WaitOnAddress`, used by Mesa's futex code) and `-lws2_32`. They are listed in `osmesa.pc`.
+- **System libraries:** programs linking the static library also need `-lsynchronization` (`WaitOnAddress`, used by Mesa's futex code) and `-lws2_32`. They are listed in `osmesa.pc`, with the C++ runtime: libstdc++ with gcc, libc++ with clang (CLANG* systems); a static GLU's `glu.pc` lists the same C++ runtime.
+- **LLVM found by meson:** on Windows, Mesa looks LLVM up with meson's method `auto`, whose CMake lookup comes first and ignores `llvm-config`. On GitHub's Windows ARM runner it found the MSVC-built LLVM of Visual Studio (link errors on `libcmt`, `libcpmt`, `oldnames`). The script disables meson's CMake (`cmake = 'false'` in its native file) on every MSYS2 build, so LLVM is found with our `llvm-config`, as on Linux and macOS.
+- **LLVM host on Windows on ARM:** with the "MSYS Makefiles" generator, LLVM's host triple comes from `config.guess`, run by MSYS2's shell, which is x86_64 (emulated) on ARM64. LLVM then only has the X86 target, and llvmpipe JIT-compiles x86 code and crashes. The script passes `-DLLVM_HOST_TRIPLE=aarch64-w64-windows-gnu` when `MSYSTEM_CARCH` is `aarch64`.
+- **GLU and C++17:** GLU's C++ uses `register`, an error in C++17, recent clang's default. The script adds `-Wno-register` where the compiler accepts it.
 
-Paths given to native Windows programs (meson, ar, and `osmesa.pc`, whose output goes to the native compiler) are converted with `cygpath -m`. The OSMesa library's link inputs are read with `ninja -t query`, because on Windows the link command uses a response file. CI uses MSYS2's static LLVM 23.1.5 (`LLVM_PREFIX=/mingw64`); LLVM built by the script on Windows is untested.
+Paths given to native Windows programs (meson, ar, and `osmesa.pc`, whose output goes to the native compiler) are converted with `cygpath -m`. The OSMesa library's link inputs are read with `ninja -t query`, because on Windows the link command uses a response file. build.yml uses MSYS2's static LLVM (UCRT64, `LLVM_PREFIX=$MSYSTEM_PREFIX`); the release archives use LLVM 19.1.7 built by the script (UCRT64 and CLANGARM64).
 
 ### Remaining work
 

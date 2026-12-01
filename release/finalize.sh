@@ -17,7 +17,7 @@ set -o pipefail
 tag=$1
 repo=${GITHUB_REPOSITORY:-devernay/osmesa-install}
 url="https://github.com/$repo/releases/download/$tag"
-PLATFORMS=${PLATFORMS:-"macos-arm64 macos-x86_64 windows-ucrt64-x86_64 linux-x86_64 linux-aarch64"}
+PLATFORMS=${PLATFORMS:-"macos14-arm64 macos14-x86_64 macos15-arm64 macos15-x86_64 windows-ucrt64-x86_64 windows-clangarm64-aarch64 linux-x86_64 linux-aarch64"}
 ALLOW_MISSING=${ALLOW_MISSING:-}
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 check=$(mktemp -d)
@@ -73,7 +73,8 @@ if [ -n "$missing" ]; then
     done
     exit 0
 fi
-# "Latest" only if no newer osmesa-mesa-* release exists (an older tag may be completed later)
+# "Latest" only if no newer osmesa-mesa-* release exists (an older tag may be completed later;
+# sort -V puts a revision -r<N> after its base tag)
 newest=$(gh release list --repo "$repo" --limit 100 --json tagName --jq '.[].tagName' | grep '^osmesa-mesa-' | sort -V | tail -n 1)
 latest=false
 [ "$newest" = "$tag" ] && latest=true
