@@ -1,12 +1,13 @@
 name: extended
 
 # Builds that must not run on every pull request (policy for all Natron-related repos): macOS
-# (arm64 runners are scarce) for Mesa 25.0.7, and the Mesa 18.3.6 variant. Runs nightly, but only if
-# master changed in the last 25 hours, and on demand.
+# (arm64 runners are scarce) for Mesa 25.0.7, and the Mesa 18.3.6 variant. They run weekly
+# (Saturday 03:17 UTC, like the plug-ins), and on demand. They always build: they use a rolling
+# runner image and MacPorts, so an unchanged commit can still break.
 
 on:
   schedule:
-    - cron: '41 4 * * *'
+    - cron: '17 3 * * 6'
   workflow_dispatch:
 
 permissions:
@@ -21,30 +22,12 @@ env:
   CI_LLVM_CACHE_VERSION: v1
 
 jobs:
-  # Skip the scheduled run if master didn't change since the previous one
-  changes:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      run: ${{ steps.check.outputs.run }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 50
-      - id: check
-        run: |
-          if [ "${{ github.event_name }}" != schedule ] || [ -n "$(git log --since='25 hours ago' --format=%h -1)" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"; echo "No commits in the last 25 hours: skipping."
-          fi
-
   macos:
     name: macOS (MacPorts), Mesa ${{ matrix.mesa }}
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
     runs-on: macos-15
-    timeout-minutes: 120
+    # weekly runs often find the caches evicted (GitHub drops caches unused for 7 days): LLVM
+    # 6.0.1 and MacPorts are then built cold
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
