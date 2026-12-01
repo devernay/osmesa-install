@@ -1421,7 +1421,6 @@ echo "* building Mesa Demo..."
 # We need to include gl_mangle.h and glu_mangle.h, because osdemo32.c doesn't include them
 # Fix a wrong declaration (mesa-demos 8.4.0)
 sed -i.bak -e 's/void \*buffer/GLubyte *buffer/' -e 's/buffer = malloc/buffer = (GLubyte *)malloc/' osdemo.c
-CFLAGS="$CFLAGS -fpermissive"
 INCLUDES="-include $osmesaprefix/include/GL/gl.h -include $osmesaprefix/include/GL/glu.h"
 if [ "$mangled" = 1 ]; then
     INCLUDES="-include $osmesaprefix/include/GL/gl_mangle.h -include $osmesaprefix/include/GL/glu_mangle.h $INCLUDES"
@@ -1432,6 +1431,16 @@ fi
 if [ -z "${OSDEMO_LD:-}" ]; then
     OSDEMO_LD="$CXX"
 fi
+# osdemo_build COMPILER PROGRAM SOURCE LIBS [FLAG...]: compile a demo with COMPILER (with -I and
+# the extra flags), and link it with $OSDEMO_LD, a C++ driver, since the static LLVM libraries need
+# the C++ runtime; LIBS are the extra libraries of this program ("" for none).
+# (Inside "osdemo_build ... || $allowfail", set -e doesn't apply, hence the &&.)
+osdemo_build() {
+    local _cc=$1 _prog=$2 _src=$3 _libs=$4
+    shift 4
+    $_cc $CFLAGS -I$osmesaprefix/include "$@" -c -o "$_prog.o" "$_src" &&
+        $OSDEMO_LD $CFLAGS -o "$_prog" "$_prog.o" -L$osmesaprefix/lib $LIBS32 $llvmlibs $_libs
+}
 if [ "$mesonbuild" = 0 ] && { [ "$osname" = Darwin ] || [ "$osname" = Linux ]; }; then
     # strange, got 'Undefined symbols for architecture x86_64' without zlib for both llvmpipe and softpipe drivers.
     # missing symbols are _deflate, _deflateEnd, _deflateInit_, _inflate, _inflateEnd and _inflateInit
@@ -1460,12 +1469,12 @@ else
     allowfail=true
 fi
 set -x
-$OSDEMO_LD $CFLAGS -I$osmesaprefix/include -I../../src/util $INCLUDES  -o osdemo32 osdemo32.c -L$osmesaprefix/lib $LIBS32 $llvmlibs || $allowfail
+osdemo_build "$CC" osdemo32 osdemo32.c "" -I../../src/util $INCLUDES || $allowfail
 ./osdemo32 image32.tga || $allowfail
-$OSDEMO_LD $CFLAGS -I$osmesaprefix/include -I../../src/util $INCLUDES  -o osdemo osdemo.c -L$osmesaprefix/lib $LIBS32 $llvmlibs || $allowfail
+osdemo_build "$CC" osdemo osdemo.c "" -I../../src/util $INCLUDES || $allowfail
 ./osdemo image.tga || $allowfail
 # osdemo16 hangs and runs forever on 17.3.9
-$OSDEMO_LD $CFLAGS -I$osmesaprefix/include -I../../src/util $INCLUDES  -o osdemo16 osdemo16.c -L$osmesaprefix/lib $LIBS32 $llvmlibs || $allowfail
+osdemo_build "$CC" osdemo16 osdemo16.c "" -I../../src/util $INCLUDES || $allowfail
 ./osdemo16 image16.tga || $allowfail
 # results are in image32.tga image16.tga image.tga
 # multithreaded test: each thread renders with its own context into its own buffer
@@ -1477,7 +1486,10 @@ mtflags=
 if [ "$mangled" = 1 ]; then
     mtflags="-DMANGLED"
 fi
-$OSDEMO_LD $CFLAGS $mtflags -I$osmesaprefix/include -o osmesa_mt_test "$srcdir/osdemo/osmesa_mt_test.c" -L$osmesaprefix/lib $LIBS32 $llvmlibs -lpthread || $allowfail
+# compiled as C++ (it is written in the common subset of C and C++), so that the installed headers
+# it includes (gl.h, osmesa.h and, when mangled, gl_mangle.h) are also checked as C++, as the
+# plug-ins use them; with $OSDEMO_LD, as the link (e.g. -stdlib=libc++ before macOS 10.12)
+osdemo_build "$OSDEMO_LD -x c++" osmesa_mt_test "$srcdir/osdemo/osmesa_mt_test.c" -lpthread $mtflags || $allowfail
 if [ "$mesonbuild" = 1 ]; then
     ./osmesa_mt_test 8 50 $mtdriver || $allowfail
 else
