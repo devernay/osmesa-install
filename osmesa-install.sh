@@ -326,6 +326,16 @@ function nativepath() {
     fi
 }
 
+# cxx_runtime: print the linker flag of the C++ runtime that the static libraries need: libc++ on
+# macOS and with MSYS2's clang (CLANG* systems, e.g. CLANGARM64), as in release/package.sh;
+# libstdc++ elsewhere.
+function cxx_runtime() {
+    case "$osname:${MSYSTEM:-}" in
+        Darwin:*|*:CLANG*) echo "-lc++";;
+        *) echo "-lstdc++";;
+    esac
+}
+
 # llvm_problems LLVM_CONFIG: print why this LLVM can't be used to build this Mesa version, and return 1,
 # or return 0 if it can be used.
 function llvm_problems() {
@@ -1291,16 +1301,7 @@ elif [ "$use_meson" = 1 ]; then
                 osmesalibsprivate="$osmesalibsprivate -lsynchronization -lws2_32"
                 ;;
         esac
-        # the C++ runtime: libc++ on macOS and with MSYS2's clang (CLANG* systems, e.g.
-        # CLANGARM64), as in release/package.sh; libstdc++ elsewhere
-        case "$osname:${MSYSTEM:-}" in
-            Darwin:*|*:CLANG*)
-                osmesalibsprivate="$osmesalibsprivate -lc++"
-                ;;
-            *)
-                osmesalibsprivate="$osmesalibsprivate -lstdc++"
-                ;;
-        esac
+        osmesalibsprivate="$osmesalibsprivate $(cxx_runtime)"
         # (on Windows, a native path: pkg-config's output is passed as is to the native compiler)
         cat > "$osmesaprefix/lib/pkgconfig/osmesa.pc" <<EOF
 prefix=$(nativepath "$osmesaprefix")
@@ -1381,6 +1382,15 @@ make -j"${mkjobs}"
 
 echo "* installing GLU..."
 make install
+if [ "$shared" = 0 ]; then
+    # GLU's static library has C++ code (libnurbs), but upstream's glu.pc only lists -lm: add the
+    # C++ runtime to its Libs.private, so that a static link of GLU alone works
+    if grep -q '^Libs.private:' "$osmesaprefix/lib/pkgconfig/glu.pc"; then
+        sed -e "s/^Libs.private:.*/& $(cxx_runtime)/" -i.bak "$osmesaprefix/lib/pkgconfig/glu.pc"
+    else
+        echo "Libs.private: $(cxx_runtime)" >> "$osmesaprefix/lib/pkgconfig/glu.pc"
+    fi
+fi
 
 if [ "$mangled" = 1 ]; then
     if [ "$shared" = 0 ]; then
