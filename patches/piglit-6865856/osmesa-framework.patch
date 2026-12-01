@@ -1,4 +1,4 @@
-From 9994d6a27257c908266fbd3414743c75037c4e3c Mon Sep 17 00:00:00 2001
+From 4c567edbd63223086b5a97284863d282fedc486a Mon Sep 17 00:00:00 2001
 From: devernay <devernay@users.noreply.github.com>
 Date: Fri, 27 Nov 2026 12:06:03 +0100
 Subject: [PATCH] Add an OSMesa framework (PIGLIT_USE_OSMESA, platform osmesa)
@@ -6,7 +6,7 @@ Subject: [PATCH] Add an OSMesa framework (PIGLIT_USE_OSMESA, platform osmesa)
 Creates the GL context with OSMesaCreateContextAttribs (core or
 compatibility profile, the version the test asks for) on an RGBA buffer
 in memory, with no window system: no Waffle, GLUT, GLX or EGL. Swapping
-buffers does nothing, and -fbo renders to an FBO as the Waffle FBO
+buffers only flushes, and -fbo renders to an FBO as the Waffle FBO
 framework does. piglit-dispatch looks up every GL function with
 OSMesaGetProcAddress, which also works with a mangled OSMesa (mgl*).
 
@@ -15,21 +15,21 @@ dependencies> -DOSMesa_INCLUDE_DIR=<dir with GL/osmesa.h>. Tests then
 link OSMesa_LIBRARIES in place of the GL library. Python: platform
 osmesa (piglit run -p osmesa).
 ---
- CMakeLists.txt                                |  38 +-
+ CMakeLists.txt                                |  40 +-
  cmake/target_api/gl/CMakeLists.txt            |   2 +-
  framework/core.py                             |   2 +-
  tests/general/CMakeLists.gl.txt               |   4 +-
  tests/util/CMakeLists.txt                     |  10 +-
  tests/util/piglit-dispatch-init.c             |  37 +-
  .../piglit-framework-gl/piglit_gl_framework.c |   8 +-
- .../piglit_osmesa_framework.c                 | 373 ++++++++++++++++++
+ .../piglit_osmesa_framework.c                 | 378 ++++++++++++++++++
  .../piglit_osmesa_framework.h                 |  29 ++
- 9 files changed, 491 insertions(+), 12 deletions(-)
+ 9 files changed, 497 insertions(+), 13 deletions(-)
  create mode 100644 tests/util/piglit-framework-gl/piglit_osmesa_framework.c
  create mode 100644 tests/util/piglit-framework-gl/piglit_osmesa_framework.h
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 99ae07a4a..00ac457a9 100644
+index 99ae07a..7dbf65a 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -67,6 +67,19 @@ endif()
@@ -87,8 +87,17 @@ index 99ae07a4a..00ac457a9 100644
  	if (NOT WIN32)
  		pkg_check_modules(Waffle REQUIRED waffle-1)
  
+@@ -156,7 +190,7 @@ if(PIGLIT_USE_WAFFLE)
+ 	add_definitions(-DWAFFLE_API_VERSION=0x0103)
+ else()
+ 	find_package(GLUT REQUIRED)
+-endif(PIGLIT_USE_WAFFLE)
++endif()
+ 
+ if(PIGLIT_BUILD_GLES1_TESTS AND (NOT PIGLIT_USE_WAFFLE OR NOT PIGLIT_BUILD_EGL_TESTS))
+ 	message(FATAL_ERROR "Option PIGLIT_BUILD_GLES1_TESTS requires EGL and PIGLIT_USE_WAFFLE")
 diff --git a/cmake/target_api/gl/CMakeLists.txt b/cmake/target_api/gl/CMakeLists.txt
-index d7084d6ce..e0a574175 100644
+index d7084d6..e0a5741 100644
 --- a/cmake/target_api/gl/CMakeLists.txt
 +++ b/cmake/target_api/gl/CMakeLists.txt
 @@ -3,7 +3,7 @@ add_definitions(
@@ -101,7 +110,7 @@ index d7084d6ce..e0a574175 100644
  	include_directories(
  		${GLUT_INCLUDE_DIR}
 diff --git a/framework/core.py b/framework/core.py
-index faa9a12a4..315d4aa9c 100644
+index faa9a12..315d4aa 100644
 --- a/framework/core.py
 +++ b/framework/core.py
 @@ -44,7 +44,7 @@ __all__ = [
@@ -114,7 +123,7 @@ index faa9a12a4..315d4aa9c 100644
  
  class PiglitConfig(configparser.ConfigParser):
 diff --git a/tests/general/CMakeLists.gl.txt b/tests/general/CMakeLists.gl.txt
-index 23ea39e9c..9492a2862 100644
+index 23ea39e..9492a28 100644
 --- a/tests/general/CMakeLists.gl.txt
 +++ b/tests/general/CMakeLists.gl.txt
 @@ -9,10 +9,10 @@ link_libraries (
@@ -131,7 +140,7 @@ index 23ea39e9c..9492a2862 100644
  piglit_add_executable (attribs attribs.c)
  piglit_add_executable (attribs-half-float attribs-half-float.c)
 diff --git a/tests/util/CMakeLists.txt b/tests/util/CMakeLists.txt
-index 1714ab41f..6a3e98148 100644
+index 1714ab4..6a3e981 100644
 --- a/tests/util/CMakeLists.txt
 +++ b/tests/util/CMakeLists.txt
 @@ -71,7 +71,15 @@ set(UTIL_GL_LIBS
@@ -152,7 +161,7 @@ index 1714ab41f..6a3e98148 100644
  		piglit-framework-gl/piglit_fbo_framework.c
  		piglit-framework-gl/piglit_wfl_framework.c
 diff --git a/tests/util/piglit-dispatch-init.c b/tests/util/piglit-dispatch-init.c
-index 3d9772d9b..aee0e2a0b 100644
+index 3d9772d..aee0e2a 100644
 --- a/tests/util/piglit-dispatch-init.c
 +++ b/tests/util/piglit-dispatch-init.c
 @@ -22,7 +22,9 @@
@@ -214,7 +223,7 @@ index 3d9772d9b..aee0e2a0b 100644
  /**
   * This function is used to retrieve the address of GL extension
 diff --git a/tests/util/piglit-framework-gl/piglit_gl_framework.c b/tests/util/piglit-framework-gl/piglit_gl_framework.c
-index 37c06773d..007d78195 100644
+index 37c0677..007d781 100644
 --- a/tests/util/piglit-framework-gl/piglit_gl_framework.c
 +++ b/tests/util/piglit-framework-gl/piglit_gl_framework.c
 @@ -28,7 +28,9 @@
@@ -241,7 +250,7 @@ index 37c06773d..007d78195 100644
  	if (piglit_use_fbo && !test_config->requires_displayed_window) {
 diff --git a/tests/util/piglit-framework-gl/piglit_osmesa_framework.c b/tests/util/piglit-framework-gl/piglit_osmesa_framework.c
 new file mode 100644
-index 000000000..a1a7d6d5e
+index 0000000..b505bbb
 --- /dev/null
 +++ b/tests/util/piglit-framework-gl/piglit_osmesa_framework.c
 @@ -0,0 +1,378 @@
@@ -273,7 +282,7 @@ index 000000000..a1a7d6d5e
 + *
 + * A GL framework over OSMesa (Mesa's off-screen renderer): no window system,
 + * no Waffle, no GLX/EGL. The "window" is an RGBA buffer in memory, bound with
-+ * OSMesaMakeCurrent, and swapping buffers does nothing. With -fbo, the test
++ * OSMesaMakeCurrent, and swapping buffers only flushes. With -fbo, the test
 + * renders to an FBO, as with the Waffle FBO framework.
 + *
 + * The context is created with OSMesaCreateContextAttribs: a core profile if
@@ -625,7 +634,7 @@ index 000000000..a1a7d6d5e
 +}
 diff --git a/tests/util/piglit-framework-gl/piglit_osmesa_framework.h b/tests/util/piglit-framework-gl/piglit_osmesa_framework.h
 new file mode 100644
-index 000000000..71312dfc4
+index 0000000..71312df
 --- /dev/null
 +++ b/tests/util/piglit-framework-gl/piglit_osmesa_framework.h
 @@ -0,0 +1,29 @@
@@ -658,3 +667,6 @@ index 000000000..71312dfc4
 +
 +struct piglit_gl_framework*
 +piglit_osmesa_framework_create(const struct piglit_gl_test_config *test_config);
+-- 
+2.56.1
+

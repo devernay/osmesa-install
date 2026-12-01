@@ -13,7 +13,7 @@ name: release
 #   every platform. Each platform adds its archives (with ARCHIVE.sha256) to the GitHub release as
 #   soon as they pass, the first one creating it as a pre-release, so that no binary is lost if
 #   another platform fails. The release job then checks every archive, writes SHA256SUMS and makes it
-#   a full release if all five archives are there (release/publish.sh, release/finalize.sh).
+#   a full release if every platform's archive is there (release/publish.sh, release/finalize.sh).
 #   Fallback when GitHub's macOS runners are unavailable: set the repository variable
 #   CI_MACOS_ON_VM=1 before pushing the tag. The macOS jobs then don't run on tags, and
 #   release/macos-vm.sh --upload builds the macOS archives in local macOS 14 VMs and adds them. It
@@ -22,14 +22,18 @@ name: release
 #   --upload builds the Linux archives in local rockylinux:9 containers (release/linux-build.sh,
 #   the same steps as the Linux jobs) and adds them.
 # - workflow_dispatch: builds every platform and keeps the archives as workflow artifacts.
-# - Pull requests changing this workflow or release/: build and check everything, upload nothing.
+# - Pull requests changing this workflow, release/, .github/macports-mesa25.yaml, the patches of the
+#   released Mesa or the piglit patches: build and check everything (piglit included), upload nothing.
+#   For an osmesa-install.sh change that affects the build, run the workflow by hand on the branch.
+#   (patches/mesa-<version> follows CI_MESA_VERSION.)
 
 on:
   push:
     tags: ['osmesa-mesa-*-llvm-*']
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: ['.github/workflows/release.yml', '.github/macports-mesa25.yaml', 'release/**', 'patches/piglit-*/**']
+    paths: ['.github/workflows/release.yml', '.github/macports-mesa25.yaml', 'release/**', 'patches/piglit-*/**',
+            'patches/mesa-25.0.7/**']
   workflow_dispatch:
 
 permissions:
@@ -180,7 +184,7 @@ jobs:
     # also when the other architecture's LLVM failed (LLVM is then built here if not cached)
     if: ${{ !cancelled() && needs.llvm-macos.result != 'skipped' }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 240 # 90 min, plus LLVM if its cache is missing
+    timeout-minutes: 240 # about 10 min, plus LLVM (up to 2 h) if its cache is missing
     strategy:
       fail-fast: false
       matrix:
@@ -239,7 +243,7 @@ jobs:
           bash release/package.sh "$NAME" "$HOME/osmesa" "$HOME/llvm-$CI_LLVM_VERSION" build out \
               "macOS ${MACOSX_DEPLOYMENT_TARGET} and later, ${{ matrix.arch }}"
           tar tJf "out/$NAME.tar.xz" | sed -n 1,40p
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request'
         with:
           name: ${{ env.NAME }}
@@ -250,7 +254,7 @@ jobs:
     name: OSMesa, Windows x86_64 (MSYS2 UCRT64)
     needs: llvm-windows
     runs-on: windows-2025
-    timeout-minutes: 360 # 60 min, plus LLVM if its cache is missing
+    timeout-minutes: 360 # about 10 min, plus LLVM if its cache is missing
     defaults:
       run:
         shell: msys2 {0}
@@ -305,7 +309,7 @@ jobs:
           bash release/package.sh "$NAME" "$HOME/osmesa" "$PWD/llvm-$CI_LLVM_VERSION" build out \
               "Windows 10 and later, x86_64, MSYS2 UCRT64 (MinGW-w64 gcc, UCRT)"
           tar tJf "out/$NAME.tar.xz" | sed -n 1,40p
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request'
         with:
           name: ${{ env.NAME }}
@@ -319,7 +323,7 @@ jobs:
     if: ${{ !cancelled() && needs.llvm-linux.result != 'skipped' }}
     runs-on: ${{ matrix.runner }}
     container: rockylinux:9
-    timeout-minutes: 300 # 90 min, plus LLVM if its cache is missing, plus piglit (up to 60 min)
+    timeout-minutes: 300 # about 20 min with piglit, plus LLVM (up to 2 h) if its cache is missing
     strategy:
       fail-fast: false
       matrix:
@@ -359,14 +363,14 @@ jobs:
         run: |
           bash release/piglit.sh deps > /tmp/piglit-deps.log 2>&1 || { tail -n 30 /tmp/piglit-deps.log; exit 1; }
           WORK=/root/piglit-work JOBS=$(nproc) bash release/piglit.sh all "out/$NAME.tar.xz" sanity llvmpipe_gl
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
           # not "-linux-": the publish job downloads the archives with that pattern
           name: piglit-results-${{ matrix.arch }}
           path: /root/piglit-work/results
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request'
         with:
           name: ${{ env.NAME }}
@@ -392,7 +396,7 @@ jobs:
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v7
         with:
           pattern: '*-macos-*'
           path: assets
@@ -416,7 +420,7 @@ jobs:
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v7
         with:
           pattern: '*-windows-*'
           path: assets
@@ -440,7 +444,7 @@ jobs:
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v7
         with:
           pattern: '*-linux-*'
           path: assets
