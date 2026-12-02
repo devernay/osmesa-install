@@ -47,6 +47,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # Both versions are also in the default archive NAME of the three OSMesa jobs (job-level env
+  # can't read these).
   CI_MESA_VERSION: 25.0.7
   CI_LLVM_VERSION: 19.1.7
   # Bump when the LLVM build in osmesa-install.sh changes, to rebuild the cached LLVMs.
@@ -113,8 +115,8 @@ jobs:
       matrix:
         include:
           # UCRT64: MinGW-w64 gcc and libstdc++; CLANGARM64: clang and libc++
-          - {arch: x86_64, msystem: UCRT64, runner: windows-2025, compilers: 'gcc:p binutils:p', cc: gcc, cxx: g++}
-          - {arch: aarch64, msystem: CLANGARM64, runner: windows-11-arm, compilers: 'clang:p lld:p', cc: clang, cxx: clang++}
+          - {arch: x86_64, msystem: UCRT64, platform: ucrt64, runner: windows-2025, compilers: 'gcc:p binutils:p', cc: gcc, cxx: g++}
+          - {arch: aarch64, msystem: CLANGARM64, platform: clangarm64, runner: windows-11-arm, compilers: 'clang:p lld:p', cc: clang, cxx: clang++}
     # building LLVM takes 1.5-2 h on a Windows runner
     timeout-minutes: 360
     defaults:
@@ -127,7 +129,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
-          key: release-windows-${{ matrix.msystem == 'UCRT64' && 'ucrt64' || 'clangarm64' }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
+          key: release-windows-${{ matrix.platform }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
           lookup-only: true
       - uses: msys2/setup-msys2@v2
         if: steps.llvm-cache.outputs.cache-hit != 'true'
@@ -278,14 +280,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {arch: x86_64, msystem: UCRT64, runner: windows-2025, compilers: 'gcc:p binutils:p', cc: gcc, cxx: g++}
-          - {arch: aarch64, msystem: CLANGARM64, runner: windows-11-arm, compilers: 'clang:p lld:p', cc: clang, cxx: clang++}
+          - {arch: x86_64, msystem: UCRT64, platform: ucrt64, runner: windows-2025, compilers: 'gcc:p binutils:p', cc: gcc, cxx: g++}
+          - {arch: aarch64, msystem: CLANGARM64, platform: clangarm64, runner: windows-11-arm, compilers: 'clang:p lld:p', cc: clang, cxx: clang++}
     timeout-minutes: 360 # about 10 min, plus LLVM if its cache is missing
     defaults:
       run:
         shell: msys2 {0}
     env:
-      NAME: osmesa-install-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-windows-${{ matrix.msystem == 'UCRT64' && 'ucrt64' || 'clangarm64' }}-${{ matrix.arch }}
+      NAME: osmesa-install-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-windows-${{ matrix.platform }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
       # if the cache is missing (e.g. its save failed), osmesa-install.sh builds LLVM (LLVM_BUILD=auto)
@@ -293,7 +295,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
-          key: release-windows-${{ matrix.msystem == 'UCRT64' && 'ucrt64' || 'clangarm64' }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
+          key: release-windows-${{ matrix.platform }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
       - uses: msys2/setup-msys2@v2
         with:
           msystem: ${{ matrix.msystem }}
