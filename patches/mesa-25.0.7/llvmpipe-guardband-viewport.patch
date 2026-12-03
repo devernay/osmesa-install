@@ -1,0 +1,90 @@
+llvmpipe: clip to the viewport when the linear rasterizer is unavailable
+
+check_linear_rasterizer() asks draw for guard-band x/y clipping whenever a
+draw could use the linear rasterizer (one 8-bit RGBA/BGRA 2D colour buffer,
+no depth buffer), and relies on setup's viewport "fake scissor" instead.
+But lp_setup_set_linear_mode() only enables that path on x86 with SSE2, so
+on other CPUs (e.g. AArch64) nothing clipped to the viewport and triangles
+were drawn up to twice the viewport size (piglit triangle-guardband-viewport,
+https://github.com/devernay/osmesa-install/issues/55).
+
+Backport of Mesa 9acc3e3aceb6 (MR 44529, Mesa 26.3.0) to 25.0.7: the only
+difference is lp->framebuffer.zsbuf instead of zsbuf.texture. x86 with SSE2
+is unchanged.
+
+diff --git a/src/gallium/drivers/llvmpipe/lp_setup.c b/src/gallium/drivers/llvmpipe/lp_setup.c
+index 76ea2c8..97e4efb 100644
+--- a/src/gallium/drivers/llvmpipe/lp_setup.c
++++ b/src/gallium/drivers/llvmpipe/lp_setup.c
+@@ -797,9 +797,8 @@ lp_setup_set_vertex_info(struct lp_setup_context *setup,
+ }
+ 
+ 
+-void
+-lp_setup_set_linear_mode(struct lp_setup_context *setup,
+-                         bool mode)
++bool
++lp_setup_linear_rasterizer_supported(void)
+ {
+    /* The linear rasterizer requires sse2 both at compile and runtime,
+     * in particular for the code in lp_rast_linear_fallback.c.  This
+@@ -807,14 +806,22 @@ lp_setup_set_linear_mode(struct lp_setup_context *setup,
+     * baseline.
+     */
+ #if DETECT_ARCH_SSE
+-   setup->permit_linear_rasterizer = (mode &&
+-                                      util_get_cpu_caps()->has_sse2);
++   return util_get_cpu_caps()->has_sse2;
+ #else
+-   setup->permit_linear_rasterizer = false;
++   return false;
+ #endif
+ }
+ 
+ 
++void
++lp_setup_set_linear_mode(struct lp_setup_context *setup,
++                         bool mode)
++{
++   setup->permit_linear_rasterizer = mode &&
++                                     lp_setup_linear_rasterizer_supported();
++}
++
++
+ /**
+  * Called during state validation when LP_NEW_VIEWPORT is set.
+  */
+diff --git a/src/gallium/drivers/llvmpipe/lp_setup.h b/src/gallium/drivers/llvmpipe/lp_setup.h
+index 28ae673..2ba5645 100644
+--- a/src/gallium/drivers/llvmpipe/lp_setup.h
++++ b/src/gallium/drivers/llvmpipe/lp_setup.h
+@@ -142,6 +142,9 @@ void
+ lp_setup_set_vertex_info(struct lp_setup_context *setup,
+                          struct vertex_info *info);
+ 
++bool
++lp_setup_linear_rasterizer_supported(void);
++
+ void
+ lp_setup_set_linear_mode(struct lp_setup_context *setup,
+                          bool permit_linear_rasterizer);
+diff --git a/src/gallium/drivers/llvmpipe/lp_state_derived.c b/src/gallium/drivers/llvmpipe/lp_state_derived.c
+index 4735e71..308f2f7 100644
+--- a/src/gallium/drivers/llvmpipe/lp_state_derived.c
++++ b/src/gallium/drivers/llvmpipe/lp_state_derived.c
+@@ -208,11 +208,13 @@ check_linear_rasterizer(struct llvmpipe_context *lp)
+         lp->framebuffer.cbufs[0]->format == PIPE_FORMAT_R8G8B8X8_UNORM));
+ 
+    /* permit_linear means guardband, hence fake scissor, which we can only
+-    * handle if there's just one vp. */
++    * handle if there's just one vp, and only when the linear rasterizer is
++    * available, since setup scissors to the viewport only in that case. */
+    const bool single_vp = lp->viewport_index_slot < 0;
+    const bool permit_linear = (!lp->framebuffer.zsbuf &&
+                                valid_cb_format &&
+-                               single_vp);
++                               single_vp &&
++                               lp_setup_linear_rasterizer_supported());
+ 
+    /* Tell draw that we're happy doing our own x/y clipping.
+     */
