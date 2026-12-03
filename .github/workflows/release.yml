@@ -242,6 +242,9 @@ jobs:
           test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _gl[A-Z]' || true)" = 0
           test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _mgl[A-Z]' || true)" -gt 1000
           test "$(nm -g "$lib/libMangledGLU.a" 2>/dev/null | grep -c ' T _glu[A-Z]' || true)" = 0
+          # the system's zlib (the shader cache) is used, and no copy of zlib is bundled
+          test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -cE ' T _(inflate|deflate)' || true)" = 0
+          test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' U _inflate$' || true)" -gt 0
           # architecture and minimum macOS version of every object
           lipo -info "$lib/libMangledOSMesa32.a" | grep -w "${{ matrix.arch }}"
           for a in "$lib/libMangledOSMesa32.a" "$lib/libMangledGLU.a" "$HOME/llvm-$CI_LLVM_VERSION/lib/libLLVMCore.a"; do
@@ -323,6 +326,8 @@ jobs:
           test "$($nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T gl[A-Z]' || true)" = 0
           test "$($nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T mgl[A-Z]' || true)" -gt 1000
           test "$($nm -g "$lib/libMangledGLU.a" 2>/dev/null | grep -c ' T glu[A-Z]' || true)" = 0
+          # no zlib on Windows (Mesa has no shader cache there): neither used nor bundled
+          test "$($nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -cE ' [TU] (inflate|deflate)' || true)" = 0
           # the test programs only need Windows system DLLs (no MSYS2 DLLs), and are for this architecture
           for f in osdemo osdemo16 osdemo32 osmesa_mt_test; do
             p=$(ls build/mesa-demos-*/src/osdemos/$f.exe)

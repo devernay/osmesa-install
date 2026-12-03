@@ -47,11 +47,13 @@ cp -R "$("$llvmconfig" --includedir)" "$d/llvm/"
 llvmlibs=$("$llvmconfig" --link-static --libs $llvmcomponents | tr '\n' ' ')
 llvmsyslibs=$("$llvmconfig" --link-static --system-libs | tr '\n' ' ')
 case "$(uname)" in
-    Darwin) syslibs="-lc++";;
-    Linux) syslibs="-lpthread -lm -ldl -lstdc++";;
+    Darwin) syslibs="-lz -lc++";;
+    Linux) syslibs="-lz -lpthread -lm -ldl -lstdc++";;
     *) # MSYS2/MinGW (link with -static): libstdc++ (gcc, e.g. UCRT64) or libc++ (clang, e.g. CLANGARM64)
         case "${MSYSTEM:-}" in CLANG*) syslibs="-lsynchronization -lws2_32 -lc++";; *) syslibs="-lsynchronization -lws2_32 -lstdc++";; esac;;
 esac
+# (zlib on macOS and Linux: Mesa's on-disk shader cache, compiled in but off unless the program opts
+# in; Mesa 25.0.7 has no shader cache on Windows)
 libs="-lMangledGLU -lMangledOSMesa32 $llvmlibs $llvmsyslibs $syslibs"
 libs=$(echo $libs) # normalize spaces
 
@@ -126,6 +128,14 @@ OSMesa (Mesa's off-screen OpenGL renderer), built by osmesa-install
 - Mangled: all OpenGL functions are named mgl* (include GL/gl_mangle.h before GL/gl.h, or compile
   with -DUSE_MGL_NAMESPACE), so OSMesa can be used in the same process as the system's OpenGL.
 - OSMESA_GALLIUM_DRIVER context attribute: 0 = softpipe, 1 = llvmpipe, 2 = swr (now llvmpipe).
+- On-disk shader cache (macOS and Linux; Mesa has none on Windows): compiled in, off by default, so
+  nothing is written to disk unless the program opts in. To opt in, set MESA_SHADER_CACHE_DISABLE=false
+  and MESA_SHADER_CACHE_DIR (a directory of your own) before the first OSMesaCreateContext, each one
+  only if it isn't already set, on the main thread before any other thread uses OSMesa (e.g. in
+  the plug-in's load action). Measured: a program compiling 20 GLSL shaders ran about 12 times
+  faster with a warm cache, about 10% slower with a cold one, with about 2 MB on disk. Needs zlib
+  (-lz, in the link flags). With the cache compiled in, GL_NUM_PROGRAM_BINARY_FORMATS is 1 (0 on
+  Windows).
 - GLU 9.0.1, static, mangled (mglu*).
 - LLVM $llvmversion, static libraries (lib/libLLVM*.a), built without zlib, zstd and libxml2.
 
@@ -153,9 +163,9 @@ macOS $MACOSX_DEPLOYMENT_TARGET or later (set CMAKE_OSX_DEPLOYMENT_TARGET / MACO
     Linux) echo "
 Linux: built on Rocky Linux 9 (glibc 2.34) with gcc-toolset-14. The static libraries may use libstdc++
 symbols newer than Rocky 9's system GCC 11: link with gcc-toolset-14 (or newer), whose
-libstdc++_nonshared.a provides them, so that the result only needs the system libc, libstdc++ and
-libgcc_s (checked: GLIBC <= 2.34, GLIBCXX <= 3.4.29, CXXABI <= 1.3.13). Built with -fPIC (static
-libraries can go into shared objects). No libdrm, zlib or zstd.";;
+libstdc++_nonshared.a provides them, so that the result only needs the system libc, libstdc++,
+libgcc_s and zlib (libz.so.1); checked: GLIBC <= 2.34, GLIBCXX <= 3.4.29,
+CXXABI <= 1.3.13. Built with -fPIC (static libraries can go into shared objects). No libdrm or zstd.";;
     *) echo "
 Windows: link with -static, so that only Windows system DLLs are needed.";;
 esac)
@@ -163,7 +173,9 @@ esac)
 OSMesa build: osmesa-install.sh with OSMESA_VERSION=$mesaversion (meson: -Dosmesa=true
 -Dgallium-drivers=llvmpipe,softpipe -Dllvm=enabled -Dshared-llvm=disabled -Dshared-glapi=disabled
 -Dplatforms= (windows on Windows) -Dglx=disabled -Degl=disabled -Dgbm=disabled -Dgles1=disabled
--Dgles2=disabled -Dvulkan-drivers= -Dzstd=disabled -Dzlib=disabled -Dshader-cache=disabled -Dxmlconfig=disabled -Dexpat=disabled, with
+-Dgles2=disabled -Dvulkan-drivers= -Dzstd=disabled -Dxmlconfig=disabled -Dexpat=disabled
+-Dzlib=enabled -Dshader-cache=enabled -Dshader-cache-default=false (on Windows: -Dzlib=disabled
+-Dshader-cache=disabled), with
 -DUSE_MGL_NAMESPACE and the patches in patches/mesa-$mesaversion), no libdrm.
 LLVM build: osmesa-install.sh (static, RTTI, host target only, without zlib, zstd, libxml2, libedit).
 
