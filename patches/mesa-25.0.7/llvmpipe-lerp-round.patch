@@ -1,0 +1,45 @@
+gallivm: round unsigned normalized lerps on every architecture
+
+lp_build_lerp_simple() rounds 8-bit unsigned normalized lerps with x86's
+pmulhrsw ((x*delta + 128) >> 8) when SSSE3 (128-bit vectors) or AVX2
+(256-bit vectors) is available, but its generic branch truncated
+((x*delta) >> 8). That branch is used on every other CPU (e.g. AArch64),
+for 16-bit unorm lerps on every CPU, and for 8-bit lerps on x86 with AVX
+but without AVX2 at 256-bit width. Truncating biases each lerp down by up
+to 1 step and a bilinear filter (three lerps) by up to 2, so GL_LINEAR
+sampling, e.g. scaled linear blits, came out darker: up to 3 steps off
+piglit's GLSL reference, over its 3/256 tolerance (piglit
+fbo-blit-scaled-linear, https://github.com/devernay/osmesa-install/issues/55).
+The same lerp is used for 8-bit blending with complementary factors, e.g.
+SRC_ALPHA / ONE_MINUS_SRC_ALPHA (lp_bld_blend.c), which changes too. The
+generic branch now adds the same rounding constant as pmulhrsw, so it gives
+the same results as the SSSE3/AVX2 paths, which are unchanged.
+
+Mesa fixed this upstream in c200b18e8764 (MR 37986, Mesa 26.0.0) by using
+round-half-even in every lerp, which also changes the SSSE3/AVX2 results at
+ties; this patch keeps those paths bit-identical, so that x86_64 8-bit
+output still matches Mesa 25.0.7's x86 CI expectations. The companion commit
+34b34c246228 (rounding in lp_build_mul_norm) is not backported.
+
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_arit.c b/src/gallium/auxiliary/gallivm/lp_bld_arit.c
+index 2ae8641..d397f50 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_arit.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_arit.c
+@@ -1348,7 +1348,17 @@ lp_build_lerp_simple(struct lp_build_context *bld,
+             res = lp_build_intrinsic_binary(builder, "llvm.x86.avx2.pmul.hr.sw", bld->vec_type, x, lp_build_shl_imm(bld, delta, 7));
+             res = lp_build_and(bld, res, lp_build_const_int_vec(bld->gallivm, bld->type, 0xff));
+          } else {
++            /*
++             * Round to nearest, as pmulhrsw above does:
++             * (x * delta + 2**(n-1)) >> n. Truncating instead (e.g. on
++             * AArch64) biases each lerp down by up to 1 and a bilinear
++             * filter by up to 2. Only the low n bits are used below, so the
++             * wrap-around of the 2n-bit product doesn't matter.
++             */
+             res = lp_build_mul(bld, x, delta);
++            res = lp_build_add(bld, res,
++                               lp_build_const_int_vec(bld->gallivm, bld->type,
++                                                      1ll << (half_width - 1)));
+             res = lp_build_shr_imm(bld, res, half_width);
+          }
+       } else {

@@ -266,7 +266,7 @@ do_compare() {
           --skips "$e/llvmpipe-skips.txt" --skips "$e/all-skips.txt")
     # ours: failures with OSMesa that Mesa's CI (with a window system, on x86_64 Linux) doesn't
     # have, in general (osmesa-fails.txt) and per architecture, OS or platform
-    # (osmesa-fails-aarch64.txt, -linux-aarch64...); an entry that no longer fails as
+    # (osmesa-fails-<arch>.txt, -<os>.txt, -<os>-<arch>.txt, e.g. -linux-aarch64.txt); an entry that no longer fails as
     # listed (passes, skips, or fails as Mesa expects) is an error
     for suffix in "" "-${plat#*-}" "-${plat%%-*}" "-$plat"; do
         f=$patchdir/osmesa-fails$suffix.txt
