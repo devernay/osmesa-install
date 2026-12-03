@@ -794,6 +794,7 @@ echo "* applying patches..."
 #mesa-glversion-override.patch
 #osmesa-gallium-driver.patch still valid with Mesa 17.0.3
 #llvmpipe-pack-saturate.patch only for Mesa 25.0.7 (llvmpipe: saturating packs on every architecture)
+#llvmpipe-guardband-viewport.patch only for Mesa 25.0.7 (llvmpipe: viewport clipping without the linear rasterizer, from Mesa 26.3)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -822,6 +823,7 @@ osmesa-configure-ac.patch \
 gallivm_math_h.patch \
 gallium_llvm.patch \
 llvmpipe-pack-saturate.patch \
+llvmpipe-guardband-viewport.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then

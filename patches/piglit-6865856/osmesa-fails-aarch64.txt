@@ -2,5 +2,4 @@
 # pass on x86_64: these are llvmpipe bugs on AArch64 (wrong rendering), which Mesa's llvmpipe CI
 # expectations (made on x86_64) don't list. To be fixed:
 # https://github.com/devernay/osmesa-install/issues/29
-spec@!opengl 1.1@triangle-guardband-viewport,Fail
 spec@arb_framebuffer_object@fbo-blit-scaled-linear,Fail
