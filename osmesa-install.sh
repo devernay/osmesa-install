@@ -211,7 +211,7 @@ srcdir="$scriptdir"
 # where the previous stage left the shell, since stages can be turned off with BUILD_*
 builddir=$(pwd)
 
-echo "Mesa buid options:"
+echo "Mesa build options:"
 if [ "$debug" = 1 ]; then
     echo "- debug"
 else
@@ -746,8 +746,11 @@ fi
 fi # llvmconfigbinary
 
 cd "$builddir"
+# remove the source trees of the stages that run (the others are left as they are)
 if [ "$clean" = 1 ]; then
-    rm -rf "mesa-$mesaversion" "mesa-demos-$demoversion" "glu-$gluversion"
+    if [ "$buildosmesa" = 1 ]; then rm -rf "mesa-$mesaversion"; fi
+    if [ "$buildglu" = 1 ]; then rm -rf "glu-$gluversion"; fi
+    if [ "$buildosdemo" = 1 ]; then rm -rf "mesa-demos-$demoversion"; fi
 fi
 
 if [ "$buildosmesa" = 1 ]; then
