@@ -78,6 +78,15 @@ buildglu="${BUILD_GLU:-1}"
 buildosdemo="${BUILD_OSDEMO:-1}"
 interactive="${INTERACTIVE:-0}"
 osname=$(uname)
+# 1 when Mesa is built with its on-disk shader cache (zlib): meson builds, except on Windows, where
+# Mesa 25.0.7 refuses it (see the meson options below)
+shadercache=0
+if [ "$mesonbuild" = 1 ]; then
+    case "$osname" in
+        Msys*|MSYS*|MINGW*) ;;
+        *) shadercache=1;;
+    esac
+fi
 # This script
 scriptdir=$(cd "$(dirname "$0")"; pwd)
 # scriptname is the script name without the suffix (if any)
@@ -1186,10 +1195,16 @@ elif [ "$use_meson" = 1 ]; then
         -Dlibunwind=disabled \
         -Dlmsensors=disabled \
         -Dzstd=disabled \
-        -Dzlib=disabled \
-        -Dshader-cache=disabled \
         -Dxmlconfig=disabled \
         -Dexpat=disabled"
+    # the on-disk shader cache is compiled in but off by default: a program using OSMesa opts in at
+    # run time (MESA_SHADER_CACHE_DISABLE=false, MESA_SHADER_CACHE_DIR), see the README. It needs
+    # zlib. Mesa 25.0.7 refuses the shader cache on Windows: no cache and no zlib there.
+    if [ "$shadercache" = 1 ]; then
+        mesonopts="$mesonopts -Dzlib=enabled -Dshader-cache=enabled -Dshader-cache-default=false"
+    else
+        mesonopts="$mesonopts -Dzlib=disabled -Dshader-cache=disabled"
+    fi
     if [ "$debug" = 1 ]; then
         mesonopts="$mesonopts -Dbuildtype=debug"
     else
@@ -1232,8 +1247,24 @@ elif [ "$use_meson" = 1 ]; then
         CXXFLAGS="$CXXFLAGS $darwinflags"
         LDFLAGS="${LDFLAGS:-} $darwinflags"
     fi
+    # the shader cache's zlib is the system's; on macOS, the SDK's: a zlib.pc for it comes first, so
+    # that meson doesn't pick the headers of MacPorts' or Homebrew's zlib
+    mesonpkgconfigpath="${PKG_CONFIG_PATH:-}"
+    if [ "$shadercache" = 1 ] && [ "$osname" = Darwin ]; then
+        zlibheader="${SDKROOT:-}/usr/include/zlib.h"
+        if [ -f "$zlibheader" ]; then
+            zlibversion=$(sed -n 's/^#define ZLIB_VERSION "\([0-9.]*\).*/\1/p' "$zlibheader")
+            mkdir -p meson-pkgconfig
+            printf '%s\n' "Name: zlib" "Description: zlib from the macOS SDK" "Version: $zlibversion" \
+                "Libs: -lz" "Cflags:" > meson-pkgconfig/zlib.pc
+            mesonpkgconfigpath="$(pwd)/meson-pkgconfig${mesonpkgconfigpath:+:$mesonpkgconfigpath}"
+        else
+            echo "* no zlib.h in the SDK ($zlibheader): meson looks for zlib itself"
+        fi
+    fi
     rm -rf build-meson
     env CC="$CC" CXX="$CXX" CFLAGS="$CFLAGS $mesonflags" CXXFLAGS="$CXXFLAGS $mesonflags" LDFLAGS="${LDFLAGS:-} $llvmdepldflags" \
+        PKG_CONFIG_PATH="$mesonpkgconfigpath" \
         meson setup build-meson $mesonopts --native-file meson-native.ini
     ninja -C build-meson -j"${mkjobs}"
     echo "* installing Mesa..."
@@ -1303,6 +1334,10 @@ elif [ "$use_meson" = 1 ]; then
             "$osmesaprefix/bin/"libgallium_wgl.dll "$osmesaprefix/lib/"libgallium_wgl*.dll.a
         # pkg-config file for the static library
         osmesalibsprivate="-lpthread -lm"
+        if [ "$shadercache" = 1 ]; then
+            # zlib: the on-disk shader cache
+            osmesalibsprivate="-lz $osmesalibsprivate"
+        fi
         if [ "$osmesadriver" != 2 ]; then
             osmesalibsprivate="$llvmlibs $osmesalibsprivate"
         fi
@@ -1453,10 +1488,9 @@ osdemo_build() {
     $_cc $CFLAGS -I$osmesaprefix/include "$@" -c -o "$_prog.o" "$_src" &&
         $OSDEMO_LD $CFLAGS -o "$_prog" "$_prog.o" -L$osmesaprefix/lib $LIBS32 $llvmlibs $_libs
 }
-if [ "$mesonbuild" = 0 ] && { [ "$osname" = Darwin ] || [ "$osname" = Linux ]; }; then
-    # strange, got 'Undefined symbols for architecture x86_64' without zlib for both llvmpipe and softpipe drivers.
-    # missing symbols are _deflate, _deflateEnd, _deflateInit_, _inflate, _inflateEnd and _inflateInit
-    # (Mesa >= 19 is built without zlib)
+if { [ "$mesonbuild" = 0 ] && { [ "$osname" = Darwin ] || [ "$osname" = Linux ]; }; } || [ "$shadercache" = 1 ]; then
+    # Mesa uses zlib: missing symbols would be _deflate, _deflateEnd, _deflateInit_, _inflate,
+    # _inflateEnd and _inflateInit (Mesa >= 19: only with the on-disk shader cache)
     LIBS32="$LIBS32 -lz"
 fi
 if [ "$mesonbuild" = 1 ]; then
@@ -1489,6 +1523,24 @@ osdemo_build "$CC" osdemo osdemo.c "" -I../../src/util $INCLUDES || $allowfail
 osdemo_build "$CC" osdemo16 osdemo16.c "" -I../../src/util $INCLUDES || $allowfail
 ./osdemo16 image16.tga || $allowfail
 # results are in image32.tga image16.tga image.tga
+if [ "$shadercache" = 1 ]; then
+    # the shader cache is opt-in: nothing is written without it, and the given directory is used
+    # (only llvmpipe has a disk cache; the builder's own cache and driver variables are ignored)
+    cachetest=$(mktemp -d "${TMPDIR:-/tmp}/osmesa-cachetest.XXXXXX")
+    mkdir "$cachetest/home" "$cachetest/cache"
+    (
+        unset MESA_SHADER_CACHE_DISABLE MESA_SHADER_CACHE_DIR MESA_SHADER_CACHE_MAX_SIZE \
+              MESA_GLSL_CACHE_DISABLE MESA_GLSL_CACHE_DIR GALLIUM_DRIVER
+        env HOME="$cachetest/home" XDG_CACHE_HOME="$cachetest/home/.cache" ./osdemo32 "$cachetest/off.tga"
+        test -z "$(ls -A "$cachetest/home")" || { echo "Error: the shader cache wrote files without the opt-in"; exit 1; }
+        if [ "$osmesadriver" = 3 ] || [ "$osmesadriver" = 4 ]; then
+            env GALLIUM_DRIVER=llvmpipe MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_DIR="$cachetest/cache" \
+                ./osdemo32 "$cachetest/on.tga"
+            test -n "$(ls -A "$cachetest/cache")" || { echo "Error: the opt-in shader cache wrote nothing"; exit 1; }
+        fi
+    )
+    rm -rf "$cachetest"
+fi
 # multithreaded test: each thread renders with its own context into its own buffer
 mtdriver=-1
 if [ "$osmesadriver" = 3 ] || [ "$osmesadriver" = 4 ]; then

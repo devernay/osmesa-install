@@ -112,6 +112,9 @@ lib="$HOME/osmesa/lib"
 test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _gl[A-Z]' || true)" = 0
 test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _mgl[A-Z]' || true)" -gt 1000
 test "$(nm -g "$lib/libMangledGLU.a" 2>/dev/null | grep -c ' T _glu[A-Z]' || true)" = 0
+# the system's zlib (the shader cache) is used, and no copy of zlib is bundled
+test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -cE ' T _(inflate|deflate)' || true)" = 0
+test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' U _inflate$' || true)" -gt 0
 for a in "$lib/libMangledOSMesa32.a" "$lib/libMangledGLU.a" "$HOME/llvm/lib/libLLVMCore.a"; do
     archs=$(lipo -archs "$a")
     minos=$(otool -l "$a" | awk '/minos/ {print $2}' | sort -u | tr '\n' ' ')

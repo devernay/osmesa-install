@@ -73,17 +73,18 @@ check)
     test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T gl[A-Z]' || true)" = 0
     test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T mgl[A-Z]' || true)" -gt 1000
     test "$(nm -g "$lib/libMangledGLU.a" 2>/dev/null | grep -c ' T glu[A-Z]' || true)" = 0
-    # no libdrm, no zlib
+    # no libdrm; the system's zlib (the shader cache) is used, and no copy of zlib is bundled
     test "$(nm -u "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' drm' || true)" = 0
-    test "$(nm -u "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -cE ' (inflate|deflate)' || true)" = 0
+    test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -cE ' T (inflate|deflate)' || true)" = 0
+    test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' U inflate$' || true)" -gt 0
     # the architecture
     if ! file "$t" | grep "$( [ "$arch" = aarch64 ] && echo 'ARM aarch64' || echo 'x86-64')" >/dev/null; then
         echo "Error: osmesa_mt_test is not for $arch: $(file "$t")"; exit 1
     fi
     # the test program only needs the system runtime (libc, libm, libpthread, libdl, librt,
-    # libstdc++, libgcc_s), as plug-in bundles require
+    # libstdc++, libgcc_s) and the system's zlib (libz.so.1), as plug-in bundles require
     ldd "$t"
-    if ldd "$t" | grep -vE '^\s*(linux-vdso|/lib(64)?/ld-linux|lib(c|m|pthread|dl|rt|stdc\+\+|gcc_s)\.so)'; then
+    if ldd "$t" | grep -vE '^\s*(linux-vdso|/lib(64)?/ld-linux|lib(c|m|pthread|dl|rt|stdc\+\+|gcc_s|z)\.so)'; then
         echo "Error: osmesa_mt_test depends on non-system libraries"; exit 1
     fi
     # linked with gcc-toolset-14, it must only need the libstdc++ of Rocky 9's GCC 11
