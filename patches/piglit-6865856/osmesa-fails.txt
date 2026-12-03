@@ -13,6 +13,3 @@ spec@!opengl 3.0@gl30basic,Fail
 spec@ext_framebuffer_blit@fbo-sys-blit,Fail
 spec@ext_framebuffer_blit@fbo-sys-sub-blit,Fail
 spec@ext_framebuffer_blit@fbo-blit-check-limits,Fail
-
-# osmesa-install builds Mesa with -Dshader-cache=disabled: no program binary formats
-spec@arb_get_program_binary@restore-sso-program,Fail
