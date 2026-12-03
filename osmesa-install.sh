@@ -207,6 +207,9 @@ fi
 # -f: fail on HTTP errors (e.g. 404) instead of saving the error page, so the "||" fallbacks work
 curlopts="-f -L -C -"
 srcdir="$scriptdir"
+# the build directory: where the script is run. Each stage cds to it first instead of relying on
+# where the previous stage left the shell, since stages can be turned off with BUILD_*
+builddir=$(pwd)
 
 echo "Mesa buid options:"
 if [ "$debug" = 1 ]; then
@@ -742,6 +745,7 @@ if version_gt $("$llvmconfigbinary" --version) 6.0.1 && version_gt 19.0.0 "$mesa
 fi
 fi # llvmconfigbinary
 
+cd "$builddir"
 if [ "$clean" = 1 ]; then
     rm -rf "mesa-$mesaversion" "mesa-demos-$demoversion" "glu-$gluversion"
 fi
@@ -1330,6 +1334,7 @@ fi # if [ "$buildosmesa" = 1 ];
 
 if [ "$buildglu" = 1 ]; then
 glustart=$SECONDS
+cd "$builddir"
 
 if [ ! -f glu-${gluversion}.tar.gz ]; then
     echo "* downloading GLU ${gluversion}..."
@@ -1407,7 +1412,7 @@ fi # if [ "$buildglu" = 1 ];
 if [ "$buildosdemo" = 1 ]; then
 osdemostart=$SECONDS
 # build the demo
-cd ..
+cd "$builddir"
 if [ ! -f mesa-demos-${demoversion}.tar.bz2 ]; then
     echo "* downloading Mesa Demos ${demoversion}..."
     curl $curlopts -O "https://archive.mesa3d.org/demos/${demoversion}/mesa-demos-${demoversion}.tar.bz2" \
