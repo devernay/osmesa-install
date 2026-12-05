@@ -150,6 +150,16 @@ Mesa 25.0.7 builds with meson, with MinGW gcc (MINGW64, UCRT64) or clang (CLANGA
 
 Paths given to native Windows programs (meson, ar, and `osmesa.pc`, whose output goes to the native compiler) are converted with `cygpath -m`. The OSMesa library's link inputs are read with `ninja -t query`, because on Windows the link command uses a response file. build.yml uses MSYS2's static LLVM (UCRT64, `LLVM_PREFIX=$MSYSTEM_PREFIX`); the release archives use LLVM 19.1.7 built by the script (UCRT64 and CLANGARM64).
 
+### Windows (MSVC)
+
+The `windows-msvc-*` release archives are built with Microsoft's `cl` (x64), by `release/windows-msvc-build.sh`: `osmesa-install.sh` only drives gcc and clang. It applies the same patches as `osmesa-install.sh` (its `PATCHES` list, then `mgl-namespace.patch`), with the same meson options as the MSYS2 build plus `-Db_vscrt=mt` or `md`, and LLVM with the same options plus `CMAKE_MSVC_RUNTIME_LIBRARY`. Only one patch is MSVC-specific, `gallivm-image-ms-bool.patch` (see above), and it doesn't change the other builds. The other differences:
+
+- **Tools:** meson, ninja, mako, PyYAML and packaging from pip, and `win_flex`/`win_bison` (winflexbison). As on MSYS2, meson's CMake is disabled (`cmake = 'false'`), so that LLVM is found with our `llvm-config` rather than Visual Studio's LLVM.
+- **Static library:** `MangledOSMesa32.lib` is merged with `lib.exe` from the OSMesa DLL's link inputs (`ninja -t query`), as with `ar` elsewhere.
+- **GLU:** its build is autoconf, which can't drive `cl`, so the sources listed in its `Makefile.am` are compiled with `cl` directly (`-DUSE_MGL_NAMESPACE`, and the `glu_mangle.h` and `glu.h` fixes of the MSYS2 build: with `/MD`, `_DLL` is defined, which would make the GLU and OSMesa declarations `dllimport`).
+- **Linking:** `link-flags.txt` and `OSMesaConfig.cmake` list the LLVM libraries by name, from `llvm-config --libnames` with the components above, never by globbing `LLVM*.lib`: that also matches `LLVM-C.lib`, the import library of `LLVM-C.dll`, and a program linked with it needs that DLL.
+- **clang-cl** doesn't build Mesa 25.0.7: its MSVC atomics (`simple_mtx.h`) use `_interlockedexchange64`, which clang-cl doesn't declare.
+
 ### Remaining work
 
 - **Exported symbols of the shared library:** on macOS, the dylib also exports all internal LLVM and Mesa symbols. The `osmesa.sym` version script is only used with GNU ld, so macOS needs an `-exported_symbols_list`. This only matters if `SHARED=1`.
