@@ -1,0 +1,26 @@
+gallivm: pass a bool, not a pointer, for lp_build_image_function_type()'s ms
+
+lp_build_image_function_type(gallivm, params, bool ms) is called with
+params->ms_index, an LLVMValueRef (a pointer), for its bool argument. C
+converts it to true when it is not NULL, which is what is meant, but MSVC
+warns (C4024, different types for formal and actual parameter), and Mesa's
+meson build makes C4024 an error with cl (/we4024), so llvmpipe doesn't
+build with MSVC. Compare with NULL explicitly: same semantics with every
+compiler.
+
+Upstream fixed it in c05e42eaea94 ("llvmpipe: Implement 64-bit image
+operations", Mesa 25.2.0), which replaced the argument with
+flags & LP_IMAGE_OP_MS.
+
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_jit_sample.c b/src/gallium/auxiliary/gallivm/lp_bld_jit_sample.c
+--- a/src/gallium/auxiliary/gallivm/lp_bld_jit_sample.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_jit_sample.c
+@@ -475,7 +475,7 @@
+          gallivm, image_descriptor, offsetof(struct lp_descriptor, functions),
+          offsetof(struct lp_texture_functions, image_functions));
+ 
+-      LLVMTypeRef image_function_type = lp_build_image_function_type(gallivm, params, params->ms_index);
++      LLVMTypeRef image_function_type = lp_build_image_function_type(gallivm, params, params->ms_index != NULL);
+       LLVMTypeRef image_function_ptr_type = LLVMPointerType(image_function_type, 0);
+       LLVMTypeRef image_functions_type = LLVMPointerType(image_function_ptr_type, 0);
+       LLVMTypeRef image_base_type = LLVMPointerType(image_functions_type, 0);
