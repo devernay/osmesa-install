@@ -118,6 +118,21 @@ cp "$scriptdir/GLU-LICENSE.txt" "$d/licenses/GLU-LICENSE.txt"
 
 mesaversion=$(sed -n 's/^Version: //p' "$osmesaprefix/lib/pkgconfig/osmesa.pc")
 llvmversion=$("$llvmconfig" --version)
+# the platform's paragraph of README.txt (a case statement, not inside $(...) in the here-document:
+# bash 3.2, e.g. macOS's /bin/bash, can't parse that, and wrote the script text into README.txt)
+case "$(uname)" in
+    Darwin) platformnote="
+macOS: built with MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET, so programs and plug-ins using it need
+macOS $MACOSX_DEPLOYMENT_TARGET or later (set CMAKE_OSX_DEPLOYMENT_TARGET / MACOSX_DEPLOYMENT_TARGET to at least that).";;
+    Linux) platformnote="
+Linux: built on Rocky Linux 9 (glibc 2.34) with gcc-toolset-14. The static libraries may use libstdc++
+symbols newer than Rocky 9's system GCC 11: link with gcc-toolset-14 (or newer), whose
+libstdc++_nonshared.a provides them, so that the result only needs the system libc, libstdc++,
+libgcc_s and zlib (libz.so.1); checked: GLIBC <= 2.34, GLIBCXX <= 3.4.29,
+CXXABI <= 1.3.13. Built with -fPIC (static libraries can go into shared objects). No libdrm or zstd.";;
+    *) platformnote="
+Windows: link with -static, so that only Windows system DLLs are needed.";;
+esac
 cat > "$d/README.txt" <<EOF
 $name
 
@@ -156,19 +171,7 @@ Link line:
   -I<dir>/osmesa/include -DUSE_MGL_NAMESPACE ... -L<dir>/osmesa/lib -L<dir>/llvm/lib $libs
 (OSMesa::OSMesa defines USE_MGL_NAMESPACE, which makes GL/gl.h include GL/gl_mangle.h, and GL/glu.h
 GL/glu_mangle.h.)
-$(case "$(uname)" in
-    Darwin) echo "
-macOS: built with MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET, so programs and plug-ins using it need
-macOS $MACOSX_DEPLOYMENT_TARGET or later (set CMAKE_OSX_DEPLOYMENT_TARGET / MACOSX_DEPLOYMENT_TARGET to at least that).";;
-    Linux) echo "
-Linux: built on Rocky Linux 9 (glibc 2.34) with gcc-toolset-14. The static libraries may use libstdc++
-symbols newer than Rocky 9's system GCC 11: link with gcc-toolset-14 (or newer), whose
-libstdc++_nonshared.a provides them, so that the result only needs the system libc, libstdc++,
-libgcc_s and zlib (libz.so.1); checked: GLIBC <= 2.34, GLIBCXX <= 3.4.29,
-CXXABI <= 1.3.13. Built with -fPIC (static libraries can go into shared objects). No libdrm or zstd.";;
-    *) echo "
-Windows: link with -static, so that only Windows system DLLs are needed.";;
-esac)
+$platformnote
 
 OSMesa build: osmesa-install.sh with OSMESA_VERSION=$mesaversion (meson: -Dosmesa=true
 -Dgallium-drivers=llvmpipe,softpipe -Dllvm=enabled -Dshared-llvm=disabled -Dshared-glapi=disabled
