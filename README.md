@@ -36,8 +36,8 @@ In an MSYS2 UCRT64 shell (the one CI builds with): `pacman -S make patch diffuti
 
 ## Usage
 
-- edit variables / paths as the beginning of the `osmesa-install.sh`
-  script
+- configure it with environment variables (`OSMESA_PREFIX`, `OSMESA_VERSION`, `LLVM_PREFIX`, `LLVM_BUILD`,
+  ...): the script's header describes the main ones
 - compile and install:
 ```
 mkdir build
@@ -86,7 +86,7 @@ The releases are built by [`.github/workflows/release.yml`](.github/workflows/re
 1. **Set the versions** in `release.yml`: `CI_MESA_VERSION` (and the `patches/mesa-<version>/**` path that makes pull requests run the workflow), `CI_LLVM_VERSION`, and the default tag in the `NAME` of each archive (used by runs that aren't on a tag). The tag must be `osmesa-mesa-<CI_MESA_VERSION>-llvm-<CI_LLVM_VERSION>`, optionally with a revision `-r<N>` (see below); the publish jobs check this.
 2. **Merge** the change to `master`. Pull requests that change `release.yml`, `release/`, `.github/macports-mesa25.yaml`, the released Mesa's patches (`patches/mesa-25.0.7/`) or `patches/piglit-*/` build and check every platform, including the piglit gate, but upload nothing. For an `osmesa-install.sh` change that affects the build, run the workflow by hand on the branch (`gh workflow run release.yml --ref <branch>`).
 3. **Run the workflow by hand on `master`**: `gh workflow run release.yml --ref master` (or Actions, release, Run workflow). A tag's run can only use the LLVM caches of `master` (those of pull requests and other branches are out of its reach), so this builds LLVM once per platform where the tag can use it. It also keeps the archives as workflow artifacts for a few days, to inspect them before publishing. Without a recent run on `master` (caches unused for 7 days are evicted), the tag's run builds LLVM itself, up to 2 hours longer.
-4. **Push the tag**, e.g. `git tag osmesa-mesa-25.0.7-llvm-19.1.7-r2 && git push origin osmesa-mesa-25.0.7-llvm-19.1.7-r2`. The workflow then runs three stages:
+4. **Push the tag**: `git tag <tag> && git push origin <tag>`, with `<tag>` = `osmesa-mesa-<mesa>-llvm-<llvm>`, or `osmesa-mesa-<mesa>-llvm-<llvm>-r<N>` with the next unused `N` for a later release of the same versions (see below). The workflow then runs three stages:
    - **LLVM**, one job per platform: restores LLVM from the cache, or builds it with `osmesa-install.sh` and caches it.
    - **OSMesa**, one job per platform, after its LLVM: builds and tests OSMesa, GLU and the osdemos; checks the mangling, the macOS architecture and minimum version, that only system libraries are needed, and that there's no libdrm on Linux; packages `osmesa-install-<tag>-<platform>.tar.xz`; links a test program against the unpacked archive with its documented flags (CMake and pkg-config on Linux; `link-flags.txt` on macOS and on Windows with MSYS2, with the C and the C++ driver; CMake and `link-flags.txt` with `cl` for the MSVC archives, which also check the CRT) and runs it; and, on Linux, runs the [piglit gate](#testing-with-piglit-release-gate) on it.
    - **Publish**, one job per platform (Windows: MSYS2 and MSVC together), as soon as its OSMesa jobs finish: adds the platform's archives to the GitHub release, with an `<archive>.sha256` next to each, and checks that their anonymous download matches it. An archive already in the release is never replaced: an identical one is skipped, a different one makes the job fail. The first platform to finish creates the release, as a **pre-release**, so that no binary is lost if another platform fails or is slow. If one macOS or Linux architecture fails (even in its LLVM job), the other one is still published. Cancelling the run stops publishing.
@@ -147,4 +147,4 @@ For Mesa 18.3.6 and older, pick the right LLVM version:
 - Mesa 18.0.4 - 18.3.6 were tested with LLVM 6.0.1.
 - LLVM 9 and LLVM 13 hang in osdemo16 for Mesa versions up to 18.2.8 (Mesa 18.3.6 seems to run OK).
 
-For mangled OSMesa, the script also fixes [GL/gl_mangle.h misses symbols from GLES/gl.h](https://bugs.freedesktop.org/show_bug.cgi?id=91724).
+For mangled OSMesa, the script also adds to `GL/gl_mangle.h` the functions declared only in the GLES headers, which Mesa's generator misses (see [PATCHES.md](PATCHES.md)).
