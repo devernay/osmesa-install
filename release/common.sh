@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # Shared by the local release fallbacks, release/macos-vm.sh and release/linux-local.sh (sourced).
-# The caller sets OS (the archive's OS part: macos14 or linux), DEFAULT_ARCHS and DEFAULT_WORK, then calls, in order:
+# The caller sets OS (the archive's OS part: macos14 or linux), OSNAME (macOS or Linux, for the
+# release notes), DEFAULT_ARCHS and DEFAULT_WORK, then calls, in order:
 #   init "$@"           parses [--upload] [TAG]; sets upload, tag, mesaversion, llvmversion, revision, WORK, ARCHS
 #   resolve_source      sets commit: the tag, or HEAD for a test build (without --upload)
 #   skip_published      with --upload: drops the architectures already in the release

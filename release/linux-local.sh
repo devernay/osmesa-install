@@ -14,10 +14,11 @@
 #        archives are only left in $WORK/out.
 #
 # Each architecture is built in its own throwaway container (--rm), one at a time; the container
-# needs network access (dnf, pip, and piglit from gitlab.freedesktop.org, Mesa's expectations from
-# archive.mesa3d.org). The architecture that isn't the host's runs under emulation
-# (binfmt): with qemu (podman machine's default on Apple Silicon; qemu-user-static on Linux) LLVM
-# takes hours, with Rosetta (podman machine with Rosetta enabled, or OrbStack) it is much faster.
+# needs network access (dnf, pip, and piglit from gitlab.freedesktop.org; the tarballs, with Mesa's
+# piglit expectations, come from the host's $WORK/dl). The architecture that isn't the host's runs
+# under emulation (binfmt): with qemu (podman machine's default on Apple Silicon; qemu-user-static
+# on Linux) LLVM takes hours, with Rosetta (podman machine with Rosetta enabled, or OrbStack) it is
+# much faster.
 # The container engine (e.g. podman machine) needs at least CPUS CPUs and MEMORY_GB of memory
 # (podman machine set --cpus 4 --memory 8192), and 15 GB free in its storage (checked).
 #
