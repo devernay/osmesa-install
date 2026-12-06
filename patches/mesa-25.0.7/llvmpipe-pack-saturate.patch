@@ -1,3 +1,20 @@
+gallivm: saturate signed sources in lp_build_pack2() on every architecture
+
+lp_build_pack2() packs with x86's packss/packus instructions where it can,
+which saturate, and otherwise with a plain shuffle, which wraps out-of-range
+values around. Some callers rely on the saturation although the function's
+comment said they must clamp first: the snorm blend path in lp_bld_blend.c
+"will break on everything not implementing clamping pack intrinsics". On
+AArch64, blending into an snorm format gave -0.165 instead of 1.0 (piglit
+fbo-blending-snorm, https://github.com/devernay/osmesa-install/issues/29).
+The generic branch now clamps signed sources to the destination range first,
+and the comment says so; unsigned sources still truncate. On x86, only the
+cases without a pack instruction change (vectors under 128 bits, 64 to 32
+bits, 32 to 16 bits unsigned without SSE4.1).
+
+Mesa 26.3 has the same code. Not yet reported upstream; draft in
+https://github.com/devernay/osmesa-install/issues/32
+
 --- a/src/gallium/auxiliary/gallivm/lp_bld_pack.c
 +++ b/src/gallium/auxiliary/gallivm/lp_bld_pack.c
 @@ -562,9 +562,9 @@
