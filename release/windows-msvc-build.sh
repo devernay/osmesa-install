@@ -112,7 +112,7 @@ llvm)
     mkdir -p build "$LLVM_PREFIX"
     cd build
     src=llvm-project-$CI_LLVM_VERSION.src
-    [ -f "$src.tar.xz" ] || curl -fsSL --retry 5 -o "$src.tar.xz" \
+    [ -f "$src.tar.xz" ] || curl -fsSL --retry 5 --retry-all-errors -o "$src.tar.xz" \
         "https://github.com/llvm/llvm-project/releases/download/llvmorg-$CI_LLVM_VERSION/$src.tar.xz"
     rm -rf "$src" llvm-build
     # only what an LLVM-only build needs (fewer files, and no symlinks of the other projects, which
@@ -149,7 +149,7 @@ osmesa)
     mkdir -p build "$OSMESA_PREFIX"
     cd build
     start=$SECONDS
-    [ -f "mesa-$CI_MESA_VERSION.tar.xz" ] || curl -fsSL --retry 5 -O "https://archive.mesa3d.org/mesa-$CI_MESA_VERSION.tar.xz"
+    [ -f "mesa-$CI_MESA_VERSION.tar.xz" ] || curl -fsSL --retry 5 --retry-all-errors -O "https://archive.mesa3d.org/mesa-$CI_MESA_VERSION.tar.xz"
     rm -rf "$mesasrc"
     tar xJf "mesa-$CI_MESA_VERSION.tar.xz" || echo "tar exit status $?"
     test -f "$mesasrc/meson.build"
@@ -218,7 +218,7 @@ osmesa)
 
     # GLU 9.0.1, mangled, with cl: the sources of its Makefile.am (autoconf can't drive cl)
     cd "$repo/build"
-    [ -f "glu-$gluversion.tar.gz" ] || curl -fsSL --retry 5 -O "https://archive.mesa3d.org/glu/glu-$gluversion.tar.gz"
+    [ -f "glu-$gluversion.tar.gz" ] || curl -fsSL --retry 5 --retry-all-errors -O "https://archive.mesa3d.org/glu/glu-$gluversion.tar.gz"
     rm -rf "$glusrc"
     tar xzf "glu-$gluversion.tar.gz"
     cd "$glusrc"
