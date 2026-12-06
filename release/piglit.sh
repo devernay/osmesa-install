@@ -272,7 +272,10 @@ do_compare() {
         f=$patchdir/osmesa-fails$suffix.txt
         [ ! -f "$f" ] || args+=(--ours "$f")
     done
-    if ! command -v spirv-as >/dev/null; then
+    if command -v spirv-as >/dev/null; then
+        log "piglit: spirv-as found, the SPIR-V tests are expected to pass"
+    else
+        log "piglit: spirv-as not found, the SPIR-V tests are expected to fail (osmesa-fails-nospirv.txt)"
         args+=(--ours "$patchdir/osmesa-fails-nospirv.txt")
     fi
     # tests that pass: fewer means tests skip or don't run instead of passing (osmesa-passes.txt)

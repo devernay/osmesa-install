@@ -13,9 +13,11 @@ results.json.bz2).
     "@" between the groups, e.g. "spec@!opengl 1.0@rasterpos". Subtests are
     "test@subtest".
 --ours: like --fails, for our own expectations (osmesa-fails*.txt): one of
-    them that no longer fails as listed (the test passes, warns, skips, or
-    fails as Mesa expects) is an error too, so that these lists don't go stale
-    and hide a later regression of the same test. (Mesa's
+    them whose test runs and no longer fails as listed (the test passes,
+    warns, skips, or fails as Mesa expects) is an error too, so that these
+    lists don't go stale and hide a later regression of the same test. An
+    entry whose test isn't in the results at all (renamed, or not in the
+    profile) is not reported. (Mesa's
     lists, given with --fails, can't be edited here: their unexpected passes
     are only listed.) The status may give alternatives, e.g. "Crash|Fail", for
     a test whose failure varies from run to run.
@@ -58,7 +60,14 @@ class Error(Exception):
 
 
 def read_lines(path):
-    """Yields the lines of PATH, without comments and empty lines."""
+    """Yields the lines of a file, without comments and empty lines.
+
+    Args:
+        path: the file.
+
+    Yields:
+        Each line, stripped.
+    """
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -71,6 +80,15 @@ def read_expected(paths):
 
     The status may give alternatives, e.g. "Crash|Fail", for a test whose
     failure varies from run to run (only in our own files).
+
+    Args:
+        paths: the expectation files, "test name,Status" per line.
+
+    Returns:
+        {lowercase test name: lowercase piglit statuses, "|"-separated}.
+
+    Raises:
+        Error: a line has no status.
     """
     expected = {}
     for path in paths:
@@ -84,7 +102,17 @@ def read_expected(paths):
 
 
 def read_results(results_dir):
-    """Returns the parsed results.json[.bz2] of a piglit results directory."""
+    """Reads the results of a "piglit run".
+
+    Args:
+        results_dir: the results directory.
+
+    Returns:
+        The parsed results.json (or results.json.bz2).
+
+    Raises:
+        Error: the directory has neither.
+    """
     for name, opener in (("results.json", open),
                          ("results.json.bz2", bz2.open)):
         path = os.path.join(results_dir, name)
@@ -132,7 +160,15 @@ class Comparison:
                 parent = parent.rpartition("@")[0]
 
     def check(self, name, status):
-        """Sorts the result of one test or subtest."""
+        """Sorts the result of one test or subtest.
+
+        Appends it to new, stale, mesa_passed, ignored or as_expected (or
+        none of them, e.g. a pass that no list expects to fail).
+
+        Args:
+            name: the lowercase test name ("test@subtest" for a subtest).
+            status: its piglit status (pass, fail, crash, skip, ...).
+        """
         exp = self.ours.get(name, self.mesa.get(name))
         if status in BAD:
             if any(r.search(name) for r in self.ignore):
@@ -153,7 +189,14 @@ class Comparison:
                 self.mesa_passed.append((name, status, exp))
 
     def add(self, name, test):
-        """Sorts the result of a test of results.json, and its subtests."""
+        """Counts and sorts a test of results.json, and its subtests.
+
+        The subtests are only checked if some of them are listed.
+
+        Args:
+            name: the test name, as in results.json.
+            test: its entry in results.json ("result", "subtests").
+        """
         name = name.lower()
         status = test.get("result", "notrun")
         self.counts[status] += 1
@@ -174,7 +217,8 @@ def report(comp, results, min_pass):
         min_pass: the minimum number of tests that pass, or None.
 
     Returns:
-        0 without regressions, 1 with regressions or stale entries of ours.
+        0 if all is well; 1 with new failures, stale entries of ours, or
+        fewer passes than min_pass.
     """
     total = sum(comp.counts.values())
     print("%d tests: %s" % (total, ", ".join(

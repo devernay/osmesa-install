@@ -2,8 +2,8 @@
 # The release platforms: the archive suffix (osmesa-install-<tag>-<platform>.tar.xz) and its
 # description for the release notes, one per line. Sourced by common.sh, finalize.sh and notes.sh.
 # A new platform also needs its job (and NAME) in .github/workflows/release.yml. Keep in step
-# with it: the archive table in README.md ("Prebuilt binaries") and the ALLOW_MISSING lists of the
-# release job in .github/workflows/release.yml.
+# with it: the archive table in README.md ("Prebuilt binaries"). The release job's ALLOW_MISSING
+# is built from this list (macos*, linux-*).
 platform_table='macos14-arm64|macOS 14.0 and later (VFX Reference Platform CY2026-2027), arm64
 macos14-x86_64|macOS 14.0 and later (VFX Reference Platform CY2026-2027), x86_64
 macos15-arm64|macOS 15.0 and later, arm64

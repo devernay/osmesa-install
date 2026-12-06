@@ -112,7 +112,7 @@ llvm)
     mkdir -p build "$LLVM_PREFIX"
     cd build
     src=llvm-project-$CI_LLVM_VERSION.src
-    [ -f "$src.tar.xz" ] || curl -fsSL --retry 5 -o "$src.tar.xz" \
+    [ -f "$src.tar.xz" ] || curl -fsSL --retry 5 --retry-all-errors -o "$src.tar.xz" \
         "https://github.com/llvm/llvm-project/releases/download/llvmorg-$CI_LLVM_VERSION/$src.tar.xz"
     rm -rf "$src" llvm-build
     # only what an LLVM-only build needs (fewer files, and no symlinks of the other projects, which
@@ -149,7 +149,7 @@ osmesa)
     mkdir -p build "$OSMESA_PREFIX"
     cd build
     start=$SECONDS
-    [ -f "mesa-$CI_MESA_VERSION.tar.xz" ] || curl -fsSL --retry 5 -O "https://archive.mesa3d.org/mesa-$CI_MESA_VERSION.tar.xz"
+    [ -f "mesa-$CI_MESA_VERSION.tar.xz" ] || curl -fsSL --retry 5 --retry-all-errors -O "https://archive.mesa3d.org/mesa-$CI_MESA_VERSION.tar.xz"
     rm -rf "$mesasrc"
     tar xJf "mesa-$CI_MESA_VERSION.tar.xz" || echo "tar exit status $?"
     test -f "$mesasrc/meson.build"
@@ -218,7 +218,7 @@ osmesa)
 
     # GLU 9.0.1, mangled, with cl: the sources of its Makefile.am (autoconf can't drive cl)
     cd "$repo/build"
-    [ -f "glu-$gluversion.tar.gz" ] || curl -fsSL --retry 5 -O "https://archive.mesa3d.org/glu/glu-$gluversion.tar.gz"
+    [ -f "glu-$gluversion.tar.gz" ] || curl -fsSL --retry 5 --retry-all-errors -O "https://archive.mesa3d.org/glu/glu-$gluversion.tar.gz"
     rm -rf "$glusrc"
     tar xzf "glu-$gluversion.tar.gz"
     cd "$glusrc"
@@ -276,7 +276,8 @@ package)
     name=$1
     mkdir -p out
     echo "  windows-2025 runner, $(cl 2>&1 | tr -d '\r' | head -n 1), $crtname, for Windows 10 and later" > "out/$name.buildinfo"
-    MSVC_CRT=$MSVC_CRT bash release/package.sh "$name" "$OSMESA_PREFIX" "$LLVM_PREFIX" build out \
+    # (Mesa's osmesa.pc has the OSMesa API version, 8.0.0)
+    MSVC_CRT=$MSVC_CRT MESA_VERSION=$CI_MESA_VERSION bash release/package.sh "$name" "$OSMESA_PREFIX" "$LLVM_PREFIX" build out \
         "Windows 10 and later, x86_64, MSVC (cl), $crtname CRT"
     tar tJf "out/$name.tar.xz" | sed -n 1,40p
     # link-flags.txt has library names only, no paths (link.exe finds them with -LIBPATH:)

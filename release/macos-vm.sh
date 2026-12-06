@@ -108,27 +108,8 @@ arch -$arch /usr/bin/env MACOSX_DEPLOYMENT_TARGET=$deploymenttarget SDKROOT="$sd
     /bin/bash ../src/osmesa-install.sh
 
 # checks (as in release.yml)
-lib="$HOME/osmesa/lib"
-test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _gl[A-Z]' || true)" = 0
-test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _mgl[A-Z]' || true)" -gt 1000
-test "$(nm -g "$lib/libMangledGLU.a" 2>/dev/null | grep -c ' T _glu[A-Z]' || true)" = 0
-# the system's zlib (the shader cache) is used, and no copy of zlib is bundled
-test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -cE ' T _(inflate|deflate)' || true)" = 0
-test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' U _inflate$' || true)" -gt 0
-for a in "$lib/libMangledOSMesa32.a" "$lib/libMangledGLU.a" "$HOME/llvm/lib/libLLVMCore.a"; do
-    archs=$(lipo -archs "$a")
-    minos=$(otool -l "$a" | awk '/minos/ {print $2}' | sort -u | tr '\n' ' ')
-    echo "$a: $archs, minos $minos"
-    test "$archs" = "$arch"
-    test "$minos" = "$deploymenttarget "
-done
-for f in osdemo osdemo16 osdemo32 osmesa_mt_test; do
-    p=$(ls mesa-demos-*/src/osdemos/$f)
-    test "$(lipo -archs "$p")" = "$arch"
-    if otool -L "$p" | tail -n +2 | grep -Ev '^[[:space:]]*(/usr/lib/|/System/)'; then
-        echo "Error: $f depends on non-system libraries"; exit 1
-    fi
-done
+MACOSX_DEPLOYMENT_TARGET=$deploymenttarget LLVM_PREFIX="$HOME/llvm" \
+    /bin/bash ../src/release/check-install.sh "$HOME/osmesa" . "$arch"
 
 name="osmesa-install-$tag-$os-$arch"
 echo "  macOS $(sw_vers -productVersion) tart VM (cirruslabs macos-sonoma-base), Command Line Tools $(pkgutil --pkg-info=com.apple.pkg.CLTools_Executables | sed -n 's/^version: //p'), $(basename "$sdk"), Apple clang $(clang -dumpversion), $([ "$arch" = x86_64 ] && echo 'x86_64 under Rosetta, ')Python build tools from PyPI, MACOSX_DEPLOYMENT_TARGET=$deploymenttarget, osmesa-install $commit (release/macos-vm.sh)" > "$w/out/$name.buildinfo"

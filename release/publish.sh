@@ -9,6 +9,8 @@
 #
 # Usage: release/publish.sh TAG ARCHIVE...
 # Needs gh (logged in, or GH_TOKEN) and curl. GITHUB_REPOSITORY: owner/repo (devernay/osmesa-install).
+# CI_MESA_VERSION and CI_LLVM_VERSION (the release workflow's): if set, TAG must be for those
+# versions (the local fallbacks get the versions from TAG itself).
 
 set -eu
 set -o pipefail
@@ -16,8 +18,26 @@ set -o pipefail
 tag=$1; shift
 repo=${GITHUB_REPOSITORY:-devernay/osmesa-install}
 dir=$(cd "$(dirname "$0")" && pwd)
+if [ -n "${CI_MESA_VERSION:-}" ] || [ -n "${CI_LLVM_VERSION:-}" ]; then
+    # shellcheck source=release/tag.sh
+    . "$dir/tag.sh"
+    { parse_tag "$tag" && [ "$mesaversion-$llvmversion" = "${CI_MESA_VERSION:-}-${CI_LLVM_VERSION:-}" ]; } || {
+        echo "::error::tag $tag doesn't match Mesa ${CI_MESA_VERSION:-} and LLVM ${CI_LLVM_VERSION:-}" >&2
+        exit 1
+    }
+fi
 url="https://github.com/$repo/releases/download/$tag"
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+fetch_uploaded() { # URL FILE: download an asset just uploaded; its URL may not be served yet
+    # (404, which curl's --retry doesn't retry). (The same function is in release/finalize.sh.)
+    local try
+    for try in 1 2 3 4 5 6; do
+        curl -fsSL --retry 5 -o "$2" "$1" && return 0
+        [ "$try" = 6 ] || { echo "$(basename "$1") isn't served yet, trying again in 20 s"; sleep 20; }
+    done
+    echo "Error: can't download the uploaded $(basename "$1")" >&2
+    return 1
+}
 check=$(mktemp -d)
 trap 'rm -rf "$check"' EXIT
 
@@ -57,10 +77,10 @@ for f in "$@"; do
         echo "$present" | awk '{print $1}' | grep -qxF "$name.sha256" || gh release upload "$tag" --repo "$repo" "$f.sha256"
     else
         gh release upload "$tag" --repo "$repo" "$f" "$f.sha256"
-        curl -fsSL --retry 5 -o "$check/$name" "$url/$name"
+        fetch_uploaded "$url/$name" "$check/$name"
     fi
-    # public (anonymous download), and matches its checksum
-    curl -fsSL --retry 5 -o "$check/$name.sha256" "$url/$name.sha256"
+    # public (anonymous download), and matches its checksum (.sha256 may have just been uploaded)
+    fetch_uploaded "$url/$name.sha256" "$check/$name.sha256"
     (cd "$check" && sha256 -c "$name.sha256")
 done
 if [ -n "$different" ]; then
