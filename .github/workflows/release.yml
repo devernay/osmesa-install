@@ -327,6 +327,8 @@ jobs:
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
           key: release-windows-${{ matrix.platform }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
+      # freeglut: GL/glut.h, for the osdemos. No zlib: Mesa has no shader cache on Windows, and
+      # LLVM is built without zlib
       - uses: msys2/setup-msys2@v2
         with:
           msystem: ${{ matrix.msystem }}
@@ -337,7 +339,7 @@ jobs:
           pacboy: >-
             ${{ matrix.compilers }} pkgconf:p cmake:p meson:p ninja:p
             python:p python-mako:p python-yaml:p python-packaging:p
-            zlib:p freeglut:p
+            freeglut:p
       - name: Build OSMesa, GLU and osdemo
         run: |
           llvm="$PWD/llvm-$CI_LLVM_VERSION"
