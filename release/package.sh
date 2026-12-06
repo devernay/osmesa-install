@@ -249,6 +249,9 @@ OSMesa (Mesa's off-screen OpenGL renderer), built by osmesa-install
   faster with a warm cache, about 10% slower with a cold one, with about 2 MB on disk. Needs zlib
   (-lz, in the link flags). With the cache compiled in, GL_NUM_PROGRAM_BINARY_FORMATS is 1 (0 on
   Windows).
+- Linux: a plug-in that links OSMesa statically should destroy every OSMesa context before it is
+  unloaded, at the latest in its unload action: a context left alive keeps llvmpipe's threads in
+  the host after the plug-in is unloaded.
 - GLU 9.0.1, static, mangled (mglu*).
 - LLVM $llvmversion, static libraries ($llvmlibsdesc), built without zlib, zstd and libxml2.
 
