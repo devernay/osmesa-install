@@ -6,19 +6,25 @@ CFLAGS=-g -pthread
 CPPFLAGS=-I$(OSMESA_PATH)/include -USAVE_TARGA
 LDFLAGS=-L$(OSMESA_PATH)/lib
 
+# zlib: Mesa's shader cache, in the static libraries on macOS and Linux (Mesa has none on Windows)
+ifeq ($(OS),Windows_NT)
 LIBADD=-lm
+else
+LIBADD=-lz -lm
+endif
 
 # the demos are C; they are linked with $(CXX) because the static LLVM libraries need the C++ runtime
 
-# the LLVM components that Mesa 25's llvmpipe uses (as in osmesa-install.sh); older LLVMs, such as
-# 3.4.2 on macOS 10.6, lack --link-static, coroutines and passes: use `llvm-config --libs engine`
+# the LLVM components that Mesa 25's llvmpipe uses (as in osmesa-install.sh and release/package.sh);
+# older LLVMs, such as 3.4.2 on macOS 10.6, lack --link-static, coroutines and passes: use
+# `llvm-config --libs engine`
 LLVM_LIBS=`$(LLVM_PATH)/bin/llvm-config --link-static --ldflags --libs --system-libs bitwriter engine mcdisassembler mcjit core executionengine scalaropts transformutils instcombine coroutines native passes`
 
-LIBS=-lGLU -lOSMesa32 $(LLVM_LIBS)
+LIBS=-lGLU -lOSMesa32 $(LLVM_LIBS) $(LIBADD)
 
 CPPFLAGS_MANGLED=$(CPPFLAGS) -include $(OSMESA_PATH)/include/GL/gl_mangle.h -include $(OSMESA_PATH)/include/GL/glu_mangle.h
 
-LIBS_MANGLED=-lMangledGLU -lMangledOSMesa32 $(LLVM_LIBS)
+LIBS_MANGLED=-lMangledGLU -lMangledOSMesa32 $(LLVM_LIBS) $(LIBADD)
 
 BINARIES_MANGLED=osdemo-mangled osdemo16-mangled osdemo32-mangled
 BINARIES_NONMANGLED=osdemo osdemo16 osdemo32
