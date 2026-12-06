@@ -1449,6 +1449,8 @@ if [ "$mangled" = 1 ]; then
         sed -e s/-lGLU/-lMangledGLU/g -i.bak "$osmesaprefix/lib/pkgconfig/glu.pc"
     fi
 fi
+# the backups of the seds above (BSD sed needs -i with a suffix)
+rm -f "$osmesaprefix/lib/pkgconfig/glu.pc.bak" "$osmesaprefix/lib/libMangledGLU.la.bak"
 
 print_elapsed "GLU build" $glustart
 fi # if [ "$buildglu" = 1 ];
