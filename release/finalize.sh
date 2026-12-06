@@ -22,6 +22,16 @@ url="https://github.com/$repo/releases/download/$tag"
 PLATFORMS=${PLATFORMS:-$release_platforms}
 ALLOW_MISSING=${ALLOW_MISSING:-}
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+fetch_uploaded() { # URL FILE: download an asset just uploaded; its URL may not be served yet
+    # (404, which curl's --retry doesn't retry). (The same function is in release/publish.sh.)
+    local try
+    for try in 1 2 3 4 5 6; do
+        curl -fsSL --retry 5 -o "$2" "$1" && return 0
+        [ "$try" = 6 ] || { echo "$(basename "$1") isn't served yet, trying again in 20 s"; sleep 20; }
+    done
+    echo "Error: can't download the uploaded $(basename "$1")" >&2
+    return 1
+}
 check=$(mktemp -d)
 trap 'rm -rf "$check"' EXIT
 cd "$check"
@@ -61,7 +71,7 @@ for attempt in 1 2 3; do
     rm -f ./*
 done
 rm -f SHA256SUMS
-curl -fsSL --retry 5 -o SHA256SUMS "$url/SHA256SUMS"
+fetch_uploaded "$url/SHA256SUMS" SHA256SUMS
 sha256 -c SHA256SUMS
 
 missing=
