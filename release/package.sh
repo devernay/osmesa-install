@@ -208,9 +208,17 @@ else
   -I<dir>/osmesa/include -DUSE_MGL_NAMESPACE ... -L<dir>/osmesa/lib -L<dir>/llvm/lib $libs"
     # (a case statement, not inside $(...), which bash 3.2 fails to parse)
     case "$(uname)" in
-    Darwin) platformnote="
-macOS: built with MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET, so programs and plug-ins using it need
-macOS $MACOSX_DEPLOYMENT_TARGET or later (set CMAKE_OSX_DEPLOYMENT_TARGET / MACOSX_DEPLOYMENT_TARGET to at least that).";;
+    Darwin)
+        # MACOSX_DEPLOYMENT_TARGET unset (a local build): the library's minimum macOS (otool's minos,
+        # or the version of older load commands), else this macOS. awk reads all of otool's output:
+        # exiting early would kill otool with SIGPIPE, which fails the script under pipefail.
+        target=${MACOSX_DEPLOYMENT_TARGET:-}
+        [ -n "$target" ] || target=$(otool -l "$osmesaprefix/lib/$osmesalib" 2>/dev/null |
+            awk '/LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX/ {c=1} c && !v && /^ *(minos|version) / {v=$2} END {print v}')
+        [ -n "$target" ] || target=$(sw_vers -productVersion)
+        platformnote="
+macOS: built with MACOSX_DEPLOYMENT_TARGET=$target, so programs and plug-ins using it need
+macOS $target or later (set CMAKE_OSX_DEPLOYMENT_TARGET / MACOSX_DEPLOYMENT_TARGET to at least that).";;
     Linux) platformnote="
 Linux: built on Rocky Linux 9 (glibc 2.34) with gcc-toolset-14. The static libraries may use libstdc++
 symbols newer than Rocky 9's system GCC 11: link with gcc-toolset-14 (or newer), whose
@@ -267,6 +275,14 @@ LLVM build: $llvmbuild
 Built with:
 $(cat "$outdir/$name.buildinfo" 2>/dev/null || echo "  (see the release workflow)")
 EOF
+# a here-document that the shell fails to parse leaves script text in README.txt without failing
+# set -e: check that the platform paragraph is there and that no shell code leaked in
+if ! grep -qE '^(macOS|Linux|Windows)(, MSVC)?: ' "$d/README.txt" ||
+   grep -qE '^[[:space:]]*(esac|;;)|platformnote=' "$d/README.txt"; then
+    echo "Error: $d/README.txt has no platform paragraph, or script text:" >&2
+    cat "$d/README.txt" >&2
+    exit 1
+fi
 
 # archive
 (cd "$outdir" && tar cf - "$name" | xz -9 -T0 > "$name.tar.xz")
