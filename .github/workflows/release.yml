@@ -282,30 +282,9 @@ jobs:
           env OSMESA_VERSION=$CI_MESA_VERSION LLVM_VERSION=$CI_LLVM_VERSION OSMESA_PREFIX="$HOME/osmesa" LLVM_PREFIX="$HOME/llvm-$CI_LLVM_VERSION" \
               PYTHON=/opt/local/bin/python3.13 MKJOBS=$(sysctl -n hw.ncpu) \
               bash ../osmesa-install.sh
-      - name: Check the libraries
-        run: |
-          set -o pipefail
-          lib="$HOME/osmesa/lib"
-          test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _gl[A-Z]' || true)" = 0
-          test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _mgl[A-Z]' || true)" -gt 1000
-          test "$(nm -g "$lib/libMangledGLU.a" 2>/dev/null | grep -c ' T _glu[A-Z]' || true)" = 0
-          # the system's zlib (the shader cache) is used, and no copy of zlib is bundled
-          test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -cE ' T _(inflate|deflate)' || true)" = 0
-          test "$(nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' U _inflate$' || true)" -gt 0
-          # architecture and minimum macOS version of every object
-          lipo -info "$lib/libMangledOSMesa32.a" | grep -w "${{ matrix.arch }}"
-          for a in "$lib/libMangledOSMesa32.a" "$lib/libMangledGLU.a" "$HOME/llvm-$CI_LLVM_VERSION/lib/libLLVMCore.a"; do
-            minos=$(otool -l "$a" | awk '/minos/ {print $2}' | sort -u | tr '\n' ' ')
-            echo "$a: minos $minos"
-            test "$minos" = "$MACOSX_DEPLOYMENT_TARGET "
-          done
-          # the test programs only depend on system libraries
-          for f in osdemo osdemo16 osdemo32 osmesa_mt_test; do
-            p=$(ls build/mesa-demos-*/src/osdemos/$f)
-            if otool -L "$p" | tail -n +2 | grep -Ev '^[[:space:]]*(/usr/lib/|/System/)'; then
-              echo "::error::$f depends on non-system libraries"; exit 1
-            fi
-          done
+      # mangling, zlib, architecture, minimum macOS (MACOSX_DEPLOYMENT_TARGET), system libraries only
+      - name: Check the libraries and test programs
+        run: LLVM_PREFIX="$HOME/llvm-$CI_LLVM_VERSION" bash release/check-install.sh "$HOME/osmesa" build ${{ matrix.arch }}
       - name: Package
         run: |
           mkdir -p out
@@ -313,6 +292,8 @@ jobs:
           bash release/package.sh "$NAME" "$HOME/osmesa" "$HOME/llvm-$CI_LLVM_VERSION" build out \
               "macOS ${MACOSX_DEPLOYMENT_TARGET} and later, ${{ matrix.arch }}"
           tar tJf "out/$NAME.tar.xz" | sed -n 1,40p
+      - name: Test the archive with its link-flags.txt
+        run: bash release/test-linkflags.sh "out/$NAME.tar.xz" /usr/bin/clang /usr/bin/clang++
       - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request'
         with:
@@ -365,26 +346,9 @@ jobs:
           env OSMESA_VERSION=$CI_MESA_VERSION LLVM_VERSION=$CI_LLVM_VERSION OSMESA_PREFIX="$HOME/osmesa" LLVM_PREFIX="$llvm" \
               CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} PYTHON="$MSYSTEM_PREFIX/bin/python3" MKJOBS=$(nproc) \
               bash ../osmesa-install.sh
-      - name: Check the libraries
-        run: |
-          lib="$HOME/osmesa/lib"
-          # binutils (UCRT64) or LLVM's tools (CLANGARM64)
-          nm=$(command -v nm || command -v llvm-nm); objdump=$(command -v objdump || command -v llvm-objdump)
-          test "$($nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T gl[A-Z]' || true)" = 0
-          test "$($nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T mgl[A-Z]' || true)" -gt 1000
-          test "$($nm -g "$lib/libMangledGLU.a" 2>/dev/null | grep -c ' T glu[A-Z]' || true)" = 0
-          # no zlib on Windows (Mesa has no shader cache there): neither used nor bundled
-          test "$($nm -g "$lib/libMangledOSMesa32.a" 2>/dev/null | grep -cE ' [TU] (inflate|deflate)' || true)" = 0
-          # the test programs only need Windows system DLLs (no MSYS2 DLLs), and are for this architecture
-          for f in osdemo osdemo16 osdemo32 osmesa_mt_test; do
-            p=$(ls build/mesa-demos-*/src/osdemos/$f.exe)
-            file "$p" | grep -E "${{ matrix.arch == 'aarch64' && 'Aarch64|ARM64' || 'x86-64' }}"
-            deps=$($objdump -p "$p" | sed -n 's/^\s*DLL Name: //p')
-            echo "$f:" $deps
-            if echo "$deps" | grep -viE '^(kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|uuid|ws2_32|psapi|dbghelp|ntdll|bcrypt|synchronization|msvcrt|ucrtbase|opengl32|api-ms-win-.*)\.dll$'; then
-              echo "::error::$f depends on non-system DLLs"; exit 1
-            fi
-          done
+      # mangling, no zlib, architecture, only Windows system DLLs (no MSYS2 DLLs)
+      - name: Check the libraries and test programs
+        run: bash release/check-install.sh "$HOME/osmesa" build ${{ matrix.arch }}
       - name: Package
         run: |
           mkdir -p out
@@ -392,26 +356,9 @@ jobs:
           bash release/package.sh "$NAME" "$HOME/osmesa" "$PWD/llvm-$CI_LLVM_VERSION" build out \
               "${{ matrix.arch == 'aarch64' && 'Windows 11 on ARM, ARM64, MSYS2 CLANGARM64 (clang, libc++, UCRT)' || 'Windows 10 and later, x86_64, MSYS2 UCRT64 (MinGW-w64 gcc, UCRT)' }}"
           tar tJf "out/$NAME.tar.xz" | sed -n 1,40p
+      # -static, as the plug-ins link
       - name: Test the archive with its link-flags.txt
-        run: |
-          # link a C test program against the unpacked archive as a user of the archive would:
-          # -static (as the plug-ins link) and only its link-flags.txt, plus -lpthread, which the
-          # test program itself uses. The C driver adds no C++ runtime or unwinder, so this catches
-          # one missing from link-flags.txt (-lc++, -lstdc++, -lunwind). Then link it again with the
-          # C++ driver, like a C++ plug-in, and run both (8 threads, llvmpipe and softpipe).
-          set -e
-          t=$(mktemp -d)
-          tar xJf "out/$NAME.tar.xz" -C "$t"
-          a="$t/$NAME"
-          flags=$(cat "$a/link-flags.txt")
-          ${{ matrix.cc }} -DMANGLED -c osdemo/osmesa_mt_test.c -o "$t/linktest.o" -I"$a/osmesa/include"
-          for driver in ${{ matrix.cc }} ${{ matrix.cxx }}; do
-            if ! $driver "$t/linktest.o" -o "$t/linktest-$driver.exe" -static -L"$a/osmesa/lib" -L"$a/llvm/lib" $flags -lpthread; then
-              echo "::error::linking with $driver and the archive's link-flags.txt failed (system libraries: $(tr ' ' '\n' < "$a/link-flags.txt" | grep -v -- -lLLVM | tr '\n' ' '))"
-              exit 1
-            fi
-            "$t/linktest-$driver.exe" 8 20 2
-          done
+        run: bash release/test-linkflags.sh "out/$NAME.tar.xz" ${{ matrix.cc }} ${{ matrix.cxx }} -static
       - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request'
         with:

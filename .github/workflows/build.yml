@@ -84,16 +84,9 @@ jobs:
               PYTHON=/usr/bin/python3 MKJOBS=$(nproc) \
               bash ../osmesa-install.sh
 
+      # mangling and zlib (release/check-install.sh)
       - name: Check the installed libraries
-        run: |
-          ls -la "$HOME/osmesa/lib"
-          for lib in libMangledOSMesa32.a libMangledGLU.a; do
-            test -s "$HOME/osmesa/lib/$lib"
-          done
-          test "$(nm -g "$HOME/osmesa/lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T gl[A-Z]' || true)" = 0
-          test "$(nm -g "$HOME/osmesa/lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T mgl[A-Z]' || true)" -gt 1000
-          test "$(nm -g "$HOME/osmesa/lib/libMangledGLU.a" 2>/dev/null | grep -c ' T glu[A-Z]' || true)" = 0
-          test "$(nm -g "$HOME/osmesa/lib/libMangledGLU.a" 2>/dev/null | grep -c ' T mglu[A-Z]' || true)" -gt 10
+        run: bash release/check-install.sh "$HOME/osmesa" build
 
   windows:
     name: Windows (MSYS2 UCRT64), Mesa 25.0.7
@@ -129,16 +122,9 @@ jobs:
               PYTHON="$MSYSTEM_PREFIX/bin/python3" MKJOBS=$(nproc) \
               bash ../osmesa-install.sh
 
+      # mangling and zlib (release/check-install.sh)
       - name: Check the installed libraries
-        run: |
-          ls -la "$HOME/osmesa/lib"
-          for lib in libMangledOSMesa32.a libMangledGLU.a; do
-            test -s "$HOME/osmesa/lib/$lib"
-          done
-          test "$(nm -g "$HOME/osmesa/lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T gl[A-Z]' || true)" = 0
-          test "$(nm -g "$HOME/osmesa/lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T mgl[A-Z]' || true)" -gt 1000
-          test "$(nm -g "$HOME/osmesa/lib/libMangledGLU.a" 2>/dev/null | grep -c ' T glu[A-Z]' || true)" = 0
-          test "$(nm -g "$HOME/osmesa/lib/libMangledGLU.a" 2>/dev/null | grep -c ' T mglu[A-Z]' || true)" -gt 10
+        run: bash release/check-install.sh "$HOME/osmesa" build
 
       - name: Diagnostics (on failure)
         if: failure()
@@ -200,24 +186,7 @@ jobs:
               PYTHON=/opt/local/bin/python3.13 MKJOBS=$(sysctl -n hw.ncpu) \
               bash ../osmesa-install.sh
 
+      # mangling, zlib, arm64 only, and the test programs only depend on system libraries (no
+      # MacPorts, Homebrew or /usr/local)
       - name: Check the installed libraries and test programs
-        run: |
-          set -o pipefail
-          ls -la "$HOME/osmesa/lib"
-          for lib in libMangledOSMesa32.a libMangledGLU.a; do
-            test -s "$HOME/osmesa/lib/$lib"
-          done
-          # mangled: no gl*/glu* functions, only mgl*/mglu*
-          test "$(nm -g "$HOME/osmesa/lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _gl[A-Z]' || true)" = 0
-          test "$(nm -g "$HOME/osmesa/lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _mgl[A-Z]' || true)" -gt 1000
-          test "$(nm -g "$HOME/osmesa/lib/libMangledGLU.a" 2>/dev/null | grep -c ' T _glu[A-Z]' || true)" = 0
-          test "$(nm -g "$HOME/osmesa/lib/libMangledGLU.a" 2>/dev/null | grep -c ' T _mglu[A-Z]' || true)" -gt 10
-          # the test programs only depend on system libraries (no MacPorts, Homebrew or /usr/local)
-          for f in osdemo osdemo16 osdemo32 osmesa_mt_test; do
-            p=$(ls build/mesa-demos-*/src/osdemos/$f)
-            test -x "$p"
-            if otool -L "$p" | tail -n +2 | grep -Ev '^[[:space:]]*(/usr/lib/|/System/)'; then
-              echo "::error::$f depends on non-system libraries"
-              exit 1
-            fi
-          done
+        run: bash release/check-install.sh "$HOME/osmesa" build arm64

@@ -93,22 +93,6 @@ jobs:
             grep -q "ignoring PYTHON=" build.log
           fi
 
+      # mangling, zlib, arm64 only, and the test programs only depend on system libraries
       - name: Check the installed libraries and test programs
-        run: |
-          set -o pipefail
-          ls -la "$HOME/osmesa/lib"
-          for lib in libMangledOSMesa32.a libMangledGLU.a; do
-            test -s "$HOME/osmesa/lib/$lib"
-          done
-          test "$(nm -g "$HOME/osmesa/lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _gl[A-Z]' || true)" = 0
-          test "$(nm -g "$HOME/osmesa/lib/libMangledOSMesa32.a" 2>/dev/null | grep -c ' T _mgl[A-Z]' || true)" -gt 1000
-          test "$(nm -g "$HOME/osmesa/lib/libMangledGLU.a" 2>/dev/null | grep -c ' T _glu[A-Z]' || true)" = 0
-          test "$(nm -g "$HOME/osmesa/lib/libMangledGLU.a" 2>/dev/null | grep -c ' T _mglu[A-Z]' || true)" -gt 10
-          for f in osdemo osdemo16 osdemo32 osmesa_mt_test; do
-            p=$(ls build/mesa-demos-*/src/osdemos/$f)
-            test -x "$p"
-            if otool -L "$p" | tail -n +2 | grep -Ev '^[[:space:]]*(/usr/lib/|/System/)'; then
-              echo "::error::$f depends on non-system libraries"
-              exit 1
-            fi
-          done
+        run: bash release/check-install.sh "$HOME/osmesa" build arm64
