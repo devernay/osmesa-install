@@ -505,9 +505,6 @@ jobs:
           merge-multiple: true
       - name: Add the archives to the release
         run: |
-          . release/tag.sh
-          { parse_tag "$TAG" && test "$mesaversion-$llvmversion" = "$CI_MESA_VERSION-$CI_LLVM_VERSION"; } ||
-            { echo "::error::tag $TAG doesn't match Mesa $CI_MESA_VERSION and LLVM $CI_LLVM_VERSION"; exit 1; }
           ls assets/*.tar.xz || { echo "::error::no macOS archive was built"; exit 1; }
           bash release/publish.sh "$TAG" assets/*.tar.xz
 
@@ -532,9 +529,6 @@ jobs:
           merge-multiple: true
       - name: Add the archives to the release
         run: |
-          . release/tag.sh
-          { parse_tag "$TAG" && test "$mesaversion-$llvmversion" = "$CI_MESA_VERSION-$CI_LLVM_VERSION"; } ||
-            { echo "::error::tag $TAG doesn't match Mesa $CI_MESA_VERSION and LLVM $CI_LLVM_VERSION"; exit 1; }
           ls assets/*.tar.xz || { echo "::error::no Windows archive was built"; exit 1; }
           bash release/publish.sh "$TAG" assets/*.tar.xz
 
@@ -558,9 +552,6 @@ jobs:
           merge-multiple: true
       - name: Add the archives to the release
         run: |
-          . release/tag.sh
-          { parse_tag "$TAG" && test "$mesaversion-$llvmversion" = "$CI_MESA_VERSION-$CI_LLVM_VERSION"; } ||
-            { echo "::error::tag $TAG doesn't match Mesa $CI_MESA_VERSION and LLVM $CI_LLVM_VERSION"; exit 1; }
           ls assets/*.tar.xz || { echo "::error::no Linux archive was built"; exit 1; }
           bash release/publish.sh "$TAG" assets/*.tar.xz
 
@@ -581,12 +572,14 @@ jobs:
         run: |
           # with CI_MACOS_ON_VM=1 or CI_LINUX_LOCAL=1, those archives may be missing:
           # release/macos-vm.sh --upload or release/linux-local.sh --upload adds them and finalizes
+          . release/platforms.sh
           ALLOW_MISSING=
-          if [ "${{ vars.CI_MACOS_ON_VM }}" = 1 ]; then
-            ALLOW_MISSING="$ALLOW_MISSING macos14-arm64 macos14-x86_64 macos15-arm64 macos15-x86_64"
-          fi
-          if [ "${{ vars.CI_LINUX_LOCAL }}" = 1 ]; then
-            ALLOW_MISSING="$ALLOW_MISSING linux-x86_64 linux-aarch64"
-          fi
+          for p in $release_platforms; do
+            case "$p" in
+              macos*) if [ "${{ vars.CI_MACOS_ON_VM }}" = 1 ]; then ALLOW_MISSING="$ALLOW_MISSING $p"; fi;;
+              linux-*) if [ "${{ vars.CI_LINUX_LOCAL }}" = 1 ]; then ALLOW_MISSING="$ALLOW_MISSING $p"; fi;;
+            esac
+          done
+          echo "may be missing:${ALLOW_MISSING:- none}"
           export ALLOW_MISSING
           bash release/finalize.sh "$TAG"

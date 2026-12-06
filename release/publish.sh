@@ -9,6 +9,8 @@
 #
 # Usage: release/publish.sh TAG ARCHIVE...
 # Needs gh (logged in, or GH_TOKEN) and curl. GITHUB_REPOSITORY: owner/repo (devernay/osmesa-install).
+# CI_MESA_VERSION and CI_LLVM_VERSION (the release workflow's): if set, TAG must be for those
+# versions (the local fallbacks get the versions from TAG itself).
 
 set -eu
 set -o pipefail
@@ -16,6 +18,14 @@ set -o pipefail
 tag=$1; shift
 repo=${GITHUB_REPOSITORY:-devernay/osmesa-install}
 dir=$(cd "$(dirname "$0")" && pwd)
+if [ -n "${CI_MESA_VERSION:-}" ] || [ -n "${CI_LLVM_VERSION:-}" ]; then
+    # shellcheck source=release/tag.sh
+    . "$dir/tag.sh"
+    { parse_tag "$tag" && [ "$mesaversion-$llvmversion" = "${CI_MESA_VERSION:-}-${CI_LLVM_VERSION:-}" ]; } || {
+        echo "::error::tag $tag doesn't match Mesa ${CI_MESA_VERSION:-} and LLVM ${CI_LLVM_VERSION:-}" >&2
+        exit 1
+    }
+fi
 url="https://github.com/$repo/releases/download/$tag"
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 check=$(mktemp -d)
