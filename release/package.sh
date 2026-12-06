@@ -11,6 +11,8 @@
 # (/MD or /MT): MangledOSMesa32.lib and MangledGLU.lib, only the LLVM*.lib that OSMesa needs,
 # link-flags.txt with .lib names for link.exe, and no pkg-config file.
 #
+# MESA_VERSION: the Mesa version, if OSMESA_PREFIX's lib/pkgconfig/osmesa.pc doesn't have it.
+#
 # Usage: release/package.sh NAME OSMESA_PREFIX LLVM_PREFIX BUILD_DIR OUT_DIR PLATFORM_DESCRIPTION
 #   NAME: archive name (e.g. osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-macos14-arm64), BUILD_DIR:
 #   the directory where osmesa-install.sh was run (for the Mesa and GLU licenses), OUT_DIR: where
@@ -93,7 +95,9 @@ libs=$(echo $libs) # normalize spaces
 # (MSVC: cl ... /link /LIBPATH:<dir>/osmesa/lib /LIBPATH:<dir>/llvm/lib $(cat <dir>/link-flags.txt))
 echo "$libs" > "$d/link-flags.txt"
 
-mesaversion=$(sed -n 's/^Version: //p' "$osmesaprefix/lib/pkgconfig/osmesa.pc")
+# the Mesa version: osmesa-install.sh writes it in its osmesa.pc; Mesa's own osmesa.pc (MSVC builds)
+# has the OSMesa API version (8.0.0) instead, so release/windows-msvc-build.sh gives MESA_VERSION
+mesaversion=${MESA_VERSION:-$(sed -n 's/^Version: //p' "$osmesaprefix/lib/pkgconfig/osmesa.pc")}
 
 # pkg-config file (pkg-config --static --libs osmesa): relocatable, and prefix= can also be rewritten
 # to the unpacked osmesa directory; the LLVM libraries are in ../llvm/lib. Not for MSVC, where

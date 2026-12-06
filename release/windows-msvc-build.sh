@@ -276,7 +276,8 @@ package)
     name=$1
     mkdir -p out
     echo "  windows-2025 runner, $(cl 2>&1 | tr -d '\r' | head -n 1), $crtname, for Windows 10 and later" > "out/$name.buildinfo"
-    MSVC_CRT=$MSVC_CRT bash release/package.sh "$name" "$OSMESA_PREFIX" "$LLVM_PREFIX" build out \
+    # (Mesa's osmesa.pc has the OSMesa API version, 8.0.0)
+    MSVC_CRT=$MSVC_CRT MESA_VERSION=$CI_MESA_VERSION bash release/package.sh "$name" "$OSMESA_PREFIX" "$LLVM_PREFIX" build out \
         "Windows 10 and later, x86_64, MSVC (cl), $crtname CRT"
     tar tJf "out/$name.tar.xz" | sed -n 1,40p
     # link-flags.txt has library names only, no paths (link.exe finds them with -LIBPATH:)
