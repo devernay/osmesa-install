@@ -21,12 +21,14 @@ name: release
 #   CI_MACOS_ON_VM=1 before pushing the tag. The macOS jobs then don't run on tags, and
 #   release/macos-vm.sh --upload builds the macos14 archives in local macOS 14 VMs and adds them (it
 #   can also do so if the GitHub macOS jobs failed). The release stays a pre-release until the
-#   macos15 archives are added, by running this workflow on the tag once the runners are back. That
-#   run's publish jobs all fail after adding what's missing: the archives already there are kept.
+#   macos15 archives are added: once the runners are back, delete the variable (else the macOS jobs
+#   still don't run on the tag), then run this workflow on the tag. That run's publish jobs all
+#   fail after adding what's missing: the archives already there are kept.
 #   Likewise for Linux: CI_LINUX_LOCAL=1 skips the Linux jobs on tags, and release/linux-local.sh
 #   --upload builds the Linux archives in local rockylinux:9 containers (release/linux-build.sh,
 #   the same steps as the Linux jobs) and adds them.
-# - workflow_dispatch: builds every platform and keeps the archives as workflow artifacts.
+# - workflow_dispatch: builds every platform and keeps the archives as workflow artifacts; run on a
+#   tag (gh workflow run release.yml --ref TAG), it also publishes them, as for a tag push.
 # - Pull requests changing this workflow, release/, .github/macports-mesa25.yaml, the patches of the
 #   released Mesa or the piglit patches: build and check everything (piglit included), upload nothing.
 #   For an osmesa-install.sh change that affects the build, run the workflow by hand on the branch.

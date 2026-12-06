@@ -2,9 +2,10 @@ restore-sso-program calls glGetProgramBinary without checking GL_NUM_PROGRAM_BIN
 implementation may support no binary format: ARB_get_program_binary's minimum value for
 NUM_PROGRAM_BINARY_FORMATS is 0, and "An INVALID_OPERATION error is generated if GetProgramBinary
 is called ... if the value of NUM_PROGRAM_BINARY_FORMATS is zero". With Mesa built without a shader
-cache (osmesa-install's -Dshader-cache=disabled), the test then fails instead of skipping. Skip
-when there is no format, as restore-implicit-use-program, reset-uniform and xfb-varyings already
-do (https://github.com/devernay/osmesa-install/issues/54).
+cache (osmesa-install's Windows builds, -Dshader-cache=disabled) or with softpipe, which report no
+format, the test then fails instead of skipping. Skip when there is no format, as
+restore-implicit-use-program, reset-uniform and xfb-varyings already do
+(https://github.com/devernay/osmesa-install/issues/54).
 Not yet reported upstream; draft in https://github.com/devernay/osmesa-install/issues/58
 
 diff --git a/tests/spec/arb_get_program_binary/restore-sso-program.c b/tests/spec/arb_get_program_binary/restore-sso-program.c
