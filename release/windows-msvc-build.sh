@@ -1,7 +1,7 @@
 #!/bin/bash
-# The Windows MSVC (cl.exe, x64) release build, run by .github/workflows/release.yml in Git Bash on a
-# windows-2025 runner, after ilammy/msvc-dev-cmd (cl, link, lib, dumpbin in PATH). One step per
-# stage, from the repository's root:
+# The Windows MSVC (cl.exe, x64 or ARM64) release build, run by .github/workflows/release.yml in Git
+# Bash on a windows-2025 (x64) or windows-11-arm (ARM64) runner, after ilammy/msvc-dev-cmd (cl, link,
+# lib, dumpbin in PATH, for the runner's architecture). One step per stage, from the repository's root:
 #
 #   release/windows-msvc-build.sh deps-llvm   install ninja (pip)
 #   release/windows-msvc-build.sh deps        install meson, ninja, mako, pyyaml, packaging (pip), winflexbison3 (choco)
@@ -13,6 +13,7 @@
 #   release/windows-msvc-build.sh test-linkflags NAME test the archive with cl and its link-flags.txt
 #
 # Environment: CI_MESA_VERSION, CI_LLVM_VERSION, MSVC_CRT (md: /MD, mt: /MT) (required),
+# MSVC_ARCH (x86_64 or aarch64: the archive's description; x86_64 by default),
 # LLVM_PREFIX ($PWD/llvm-$CI_LLVM_VERSION), OSMESA_PREFIX ($PWD/osmesa), MKJOBS (nproc).
 #
 # osmesa-install.sh builds with gcc or clang only. This builds the same thing with cl: the same LLVM
@@ -31,6 +32,11 @@ case "$MSVC_CRT" in
     md) crtflag=-MD crtname=/MD cmakecrt=MultiThreadedDLL;;
     mt) crtflag=-MT crtname=/MT cmakecrt=MultiThreaded;;
     *) echo "Error: MSVC_CRT must be md or mt" >&2; exit 1;;
+esac
+case "${MSVC_ARCH:=x86_64}" in
+    x86_64) runner=windows-2025 platform="Windows 10 and later, x86_64";;
+    aarch64) runner=windows-11-arm platform="Windows 11 on ARM, ARM64";;
+    *) echo "Error: MSVC_ARCH must be x86_64 or aarch64" >&2; exit 1;;
 esac
 repo=$(pwd)
 LLVM_PREFIX=${LLVM_PREFIX:-$repo/llvm-$CI_LLVM_VERSION}
@@ -311,10 +317,10 @@ check)
 package)
     name=$1
     mkdir -p out
-    echo "  windows-2025 runner, $(cl 2>&1 | tr -d '\r' | head -n 1), $crtname, for Windows 10 and later" > "out/$name.buildinfo"
+    echo "  $runner runner, $(cl 2>&1 | tr -d '\r' | head -n 1), $crtname, for ${platform%%,*}" > "out/$name.buildinfo"
     # (Mesa's osmesa.pc has the OSMesa API version, 8.0.0)
     MSVC_CRT=$MSVC_CRT MESA_VERSION=$CI_MESA_VERSION bash release/package.sh "$name" "$OSMESA_PREFIX" "$LLVM_PREFIX" build out \
-        "Windows 10 and later, x86_64, MSVC (cl), $crtname CRT"
+        "$platform, MSVC (cl), $crtname CRT"
     tar tJf "out/$name.tar.xz" | sed -n 1,40p
     # link-flags.txt has library names only, no paths (link.exe finds them with -LIBPATH:)
     flags=$(tar xJOf "out/$name.tar.xz" "$name/link-flags.txt" | tr -d '\r')

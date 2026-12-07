@@ -8,7 +8,7 @@ name: release
 #    (15 min to 2 h, so it is done once per LLVM version and platform).
 # 2. osmesa-*: restores that LLVM from the cache, builds and tests OSMesa, GLU and the osdemos, and
 #    packages them with the LLVM libraries they need.
-# The Windows MSVC archives (cl, x64, one per CRT: /MT and /MD) are built by
+# The Windows MSVC archives (cl, x64 and ARM64, one per CRT: /MT and /MD) are built by
 # release/windows-msvc-build.sh instead of osmesa-install.sh (gcc and clang only), in the same stages.
 #
 # - Tag osmesa-mesa-<mesa version>-llvm-<llvm version>[-r<N>] (e.g. osmesa-mesa-25.0.7-llvm-19.1.7,
@@ -184,21 +184,27 @@ jobs:
           key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
 
   llvm-windows-msvc:
-    name: LLVM, Windows x86_64 (MSVC, /${{ matrix.crt == 'mt' && 'MT' || 'MD' }})
+    name: LLVM, Windows ${{ matrix.arch }} (MSVC, /${{ matrix.crt == 'mt' && 'MT' || 'MD' }})
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: windows-2025
+    runs-on: ${{ matrix.runner }}
     # about 70 min on a Windows runner
     timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
-        # mt: static CRT (/MT, as openfx-misc's MSVC plug-ins), md: DLL CRT (/MD, CMake's default)
-        crt: [mt, md]
+        # mt: static CRT (/MT, as openfx-misc's MSVC plug-ins), md: DLL CRT (/MD, CMake's default);
+        # msvcarch: ilammy/msvc-dev-cmd's (native) target
+        include:
+          - {crt: mt, arch: x86_64, runner: windows-2025, msvcarch: x64}
+          - {crt: md, arch: x86_64, runner: windows-2025, msvcarch: x64}
+          - {crt: mt, arch: aarch64, runner: windows-11-arm, msvcarch: arm64}
+          - {crt: md, arch: aarch64, runner: windows-11-arm, msvcarch: arm64}
     defaults:
       run:
         shell: bash
     env:
       MSVC_CRT: ${{ matrix.crt }}
+      MSVC_ARCH: ${{ matrix.arch }}
     steps:
       - name: No CRLF in the checkout (scripts)
         run: git config --global core.autocrlf false
@@ -207,19 +213,19 @@ jobs:
       - name: Already in the release?
         id: published
         if: github.ref_type == 'tag'
-        run: bash release/published.sh "$GITHUB_REF_NAME" windows-msvc-${{ matrix.crt }}-x86_64 || [ $? = 1 ]
+        run: bash release/published.sh "$GITHUB_REF_NAME" windows-msvc-${{ matrix.crt }}-${{ matrix.arch }} || [ $? = 1 ]
       - name: Look for a cached LLVM
         id: llvm-cache
         if: steps.published.outputs.published != 'true'
         uses: actions/cache/restore@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
-          key: release-windows-msvc-${{ matrix.crt }}-x86_64-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
+          key: release-windows-msvc-${{ matrix.crt }}-${{ matrix.arch }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
           lookup-only: true
       - uses: ilammy/msvc-dev-cmd@v1
         if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         with:
-          arch: x64
+          arch: ${{ matrix.msvcarch }}
       - name: Install ninja
         if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh deps-llvm
@@ -434,22 +440,27 @@ jobs:
           if-no-files-found: error
 
   osmesa-windows-msvc:
-    name: OSMesa, Windows x86_64 (MSVC, /${{ matrix.crt == 'mt' && 'MT' || 'MD' }})
+    name: OSMesa, Windows ${{ matrix.arch }} (MSVC, /${{ matrix.crt == 'mt' && 'MT' || 'MD' }})
     needs: llvm-windows-msvc
-    # also when the other CRT's LLVM failed (LLVM is then built here if not cached)
+    # also when another LLVM of the matrix failed (LLVM is then built here if not cached)
     if: ${{ !cancelled() && needs.llvm-windows-msvc.result != 'skipped' }}
-    runs-on: windows-2025
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 300 # about 20 min, plus LLVM (about 70 min) if its cache is missing
     strategy:
       fail-fast: false
       matrix:
-        crt: [mt, md]
+        include:
+          - {crt: mt, arch: x86_64, runner: windows-2025, msvcarch: x64}
+          - {crt: md, arch: x86_64, runner: windows-2025, msvcarch: x64}
+          - {crt: mt, arch: aarch64, runner: windows-11-arm, msvcarch: arm64}
+          - {crt: md, arch: aarch64, runner: windows-11-arm, msvcarch: arm64}
     defaults:
       run:
         shell: bash
     env:
       MSVC_CRT: ${{ matrix.crt }}
-      NAME: osmesa-install-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-windows-msvc-${{ matrix.crt }}-x86_64
+      MSVC_ARCH: ${{ matrix.arch }}
+      NAME: osmesa-install-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-windows-msvc-${{ matrix.crt }}-${{ matrix.arch }}
     steps:
       - name: No CRLF in the checkout (scripts, patches, gl_mangle.h.in)
         run: git config --global core.autocrlf false
@@ -458,14 +469,14 @@ jobs:
       - name: Already in the release?
         id: published
         if: github.ref_type == 'tag'
-        run: bash release/published.sh "$GITHUB_REF_NAME" windows-msvc-${{ matrix.crt }}-x86_64 || [ $? = 1 ]
+        run: bash release/published.sh "$GITHUB_REF_NAME" windows-msvc-${{ matrix.crt }}-${{ matrix.arch }} || [ $? = 1 ]
       # if the cache is missing (e.g. its save failed), the osmesa stage builds LLVM
       - name: Restore LLVM
         if: steps.published.outputs.published != 'true'
         uses: actions/cache/restore@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
-          key: release-windows-msvc-${{ matrix.crt }}-x86_64-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
+          key: release-windows-msvc-${{ matrix.crt }}-${{ matrix.arch }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
       - uses: actions/setup-python@v6
         if: steps.published.outputs.published != 'true'
         with:
@@ -476,7 +487,7 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         if: steps.published.outputs.published != 'true'
         with:
-          arch: x64
+          arch: ${{ matrix.msvcarch }}
       - name: Build OSMesa and GLU
         if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh osmesa

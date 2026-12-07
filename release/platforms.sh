@@ -13,6 +13,8 @@ windows-ucrt64-x86_64|Windows 10 and later, x86_64, MSYS2 UCRT64 (MinGW-w64 gcc)
 windows-clangarm64-aarch64|Windows 11 on ARM, ARM64, MSYS2 CLANGARM64 (clang, libc++), only Windows system DLLs
 windows-msvc-mt-x86_64|Windows 10 and later, x86_64, MSVC (cl), static CRT (/MT), only Windows system DLLs
 windows-msvc-md-x86_64|Windows 10 and later, x86_64, MSVC (cl), DLL CRT (/MD), needs the Visual C++ runtime DLLs
+windows-msvc-mt-aarch64|Windows 11 on ARM, ARM64, MSVC (cl), static CRT (/MT), only Windows system DLLs
+windows-msvc-md-aarch64|Windows 11 on ARM, ARM64, MSVC (cl), DLL CRT (/MD), needs the Visual C++ runtime DLLs
 linux-x86_64|Linux x86_64, glibc 2.34+ (Rocky/RHEL 9, gcc-toolset-14), no libdrm
 linux-aarch64|Linux aarch64, glibc 2.34+ (Rocky/RHEL 9, gcc-toolset-14), no libdrm'
 # the platform names, space-separated
