@@ -2,10 +2,10 @@ name: extended
 
 # Builds that must not run on every pull request (policy for all Natron-related repos): macOS
 # (arm64 runners are scarce) for Mesa 25.0.7, the Mesa 18.3.6 variant, and the opt-in Mesa 26.3.1
-# (OSMesa put back from patches/mesa-26.3.1) on every platform, built and tested but published
-# nowhere. They run weekly (Saturday 03:17 UTC, like the plug-ins), and on demand. They always
-# build: they use rolling runner images, MacPorts, MSYS2, dnf and pip, so an unchanged commit can
-# still break.
+# (OSMesa put back from patches/mesa-26.3.1) on every platform, and Mesa 25.0.7 built with clang-cl
+# on Windows, built and tested but published nowhere. They run weekly (Saturday 03:17 UTC, like the
+# plug-ins), and on demand. They always build: they use rolling runner images, MacPorts, MSYS2, dnf
+# and pip, so an unchanged commit can still break.
 # Mesa main (OSMESA_VERSION=main, Linux x86_64 only) is a snapshot of Mesa's main branch with the
 # patches of 26.3.1: it is expected to break as Mesa moves on, and shows what the next release
 # needs. Its job is continue-on-error: a failure of its build or tests doesn't fail the run.
@@ -278,3 +278,50 @@ jobs:
         run: bash release/windows-msvc-build.sh test-cmake "$NAME"
       - name: Test the archive with its link-flags.txt (cl)
         run: bash release/windows-msvc-build.sh test-linkflags "$NAME"
+
+  # Mesa 25.0.7 built with Visual Studio's clang-cl instead of cl (release/windows-msvc-build.sh,
+  # MSVC_CC=clang-cl), against release.yml's /MT LLVM (cl): built and tested, not packaged
+  # Not pinned: the windows-2025 runner's Visual Studio (MSVC and clang-cl), and pip
+  windows-clang-cl:
+    name: Windows x86_64 (clang-cl, /MT), Mesa 25.0.7
+    runs-on: windows-2025
+    # about 20 min with release.yml's cached LLVM, plus about 70 min when LLVM is built
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI_MESA_VERSION: 25.0.7
+      CI_LLVM_VERSION: 19.1.7
+      MSVC_CRT: mt
+      MSVC_CC: clang-cl
+    steps:
+      - name: No CRLF in the checkout (scripts, patches, gl_mangle.h.in)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - name: Restore release.yml's LLVM
+        uses: actions/cache/restore@v6
+        with:
+          path: llvm-${{ env.CI_LLVM_VERSION }}
+          key: release-windows-msvc-mt-x86_64-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_RELEASE_LLVM_CACHE_VERSION }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install meson, ninja, mako, pyyaml, packaging, winflexbison
+        run: bash release/windows-msvc-build.sh deps
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      # Visual Studio's clang-cl, which its C++ standard library supports (the runner's LLVM may be
+      # older than that library requires: "error STL1000: Unexpected compiler version"). (Builds LLVM
+      # if it wasn't restored.)
+      - name: Build OSMesa and GLU
+        run: |
+          vsllvm=$(cygpath -u "$VCINSTALLDIR")/Tools/Llvm/x64/bin
+          [ -x "$vsllvm/clang-cl.exe" ] || { echo "::error::no clang-cl in $vsllvm (Visual Studio's C++ Clang tools)"; exit 1; }
+          export PATH="$vsllvm:$PATH"
+          command -v clang-cl
+          clang-cl --version
+          bash release/windows-msvc-build.sh osmesa
+      - name: Check the libraries and run the test programs
+        run: bash release/windows-msvc-build.sh check

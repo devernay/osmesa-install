@@ -13,7 +13,8 @@
 #   release/windows-msvc-build.sh test-linkflags NAME test the archive with cl and its link-flags.txt
 #
 # Environment: CI_MESA_VERSION, CI_LLVM_VERSION, MSVC_CRT (md: /MD, mt: /MT) (required),
-# MSVC_ARCH (x86_64 or aarch64: the archive's description; x86_64 by default),
+# MSVC_ARCH (x86_64 or aarch64: the archive's description; x86_64 by default), MSVC_CC (the compiler
+# of Mesa and GLU: cl, the default, or clang-cl; LLVM and the tests are always built with cl),
 # LLVM_PREFIX ($PWD/llvm-$CI_LLVM_VERSION), OSMESA_PREFIX ($PWD/osmesa), MKJOBS (nproc).
 #
 # osmesa-install.sh builds with gcc or clang only. This builds the same thing with cl: the same LLVM
@@ -37,6 +38,10 @@ case "${MSVC_ARCH:=x86_64}" in
     x86_64) runner=windows-2025 platform="Windows 10 and later, x86_64";;
     aarch64) runner=windows-11-arm platform="Windows 11 on ARM, ARM64";;
     *) echo "Error: MSVC_ARCH must be x86_64 or aarch64" >&2; exit 1;;
+esac
+case "${MSVC_CC:=cl}" in
+    cl|clang-cl) ;;
+    *) echo "Error: MSVC_CC must be cl or clang-cl" >&2; exit 1;;
 esac
 repo=$(pwd)
 LLVM_PREFIX=${LLVM_PREFIX:-$repo/llvm-$CI_LLVM_VERSION}
@@ -221,7 +226,7 @@ osmesa)
     # (-Dshared-glapi: deprecated in Mesa 25.1, where it does nothing)
     sharedglapi=-Dshared-glapi=disabled
     [ "$newmesa" = 0 ] || sharedglapi=
-    env CC=cl CXX=cl meson setup build-meson --native-file meson-native.ini \
+    env CC="$MSVC_CC" CXX="$MSVC_CC" meson setup build-meson --native-file meson-native.ini \
         --prefix="$(win "$OSMESA_PREFIX")" -Dlibdir=lib -Dbuildtype=release -Db_vscrt="$MSVC_CRT" \
         -Dosmesa=true -Dplatforms=windows -Dglx=disabled -Degl=disabled -Dgbm=disabled \
         -Dgles1=disabled -Dgles2=disabled $sharedglapi -Dvulkan-drivers= \
@@ -277,9 +282,9 @@ osmesa)
         -I$(win "$OSMESA_PREFIX/include")"
     mkdir -p obj # (-Fo: a directory ends with a backslash)
     # shellcheck disable=SC2046,SC2086 # word splitting of the flags and file lists is intended
-    cl $gluflags '-Foobj\' $(grep '\.c$' sources.txt)
+    "$MSVC_CC" $gluflags '-Foobj\' $(grep '\.c$' sources.txt)
     # shellcheck disable=SC2046,SC2086
-    cl $gluflags -EHsc -TP '-Foobj\' $(grep '\.cc$' sources.txt)
+    "$MSVC_CC" $gluflags -EHsc -TP '-Foobj\' $(grep '\.cc$' sources.txt)
     lib -nologo -OUT:"$(win "$OSMESA_PREFIX/lib/MangledGLU.lib")" obj/*.obj
     cp include/GL/glu.h include/GL/glu_mangle.h "$OSMESA_PREFIX/include/GL/"
     ;;
@@ -317,10 +322,11 @@ check)
 package)
     name=$1
     mkdir -p out
-    echo "  $runner runner, $(cl 2>&1 | tr -d '\r' | head -n 1), $crtname, for ${platform%%,*}" > "out/$name.buildinfo"
+    if [ "$MSVC_CC" = cl ]; then ccversion=$(cl 2>&1 | tr -d '\r' | head -n 1); else ccversion=$("$MSVC_CC" --version | tr -d '\r' | head -n 1); fi
+    echo "  $runner runner, $ccversion, $crtname, for ${platform%%,*}" > "out/$name.buildinfo"
     # (Mesa's osmesa.pc has the OSMesa API version, 8.0.0)
     MSVC_CRT=$MSVC_CRT MESA_VERSION=$CI_MESA_VERSION bash release/package.sh "$name" "$OSMESA_PREFIX" "$LLVM_PREFIX" build out \
-        "$platform, MSVC (cl), $crtname CRT"
+        "$platform, MSVC ($MSVC_CC), $crtname CRT"
     tar tJf "out/$name.tar.xz" | sed -n 1,40p
     # link-flags.txt has library names only, no paths (link.exe finds them with -LIBPATH:)
     flags=$(tar xJOf "out/$name.tar.xz" "$name/link-flags.txt" | tr -d '\r')
