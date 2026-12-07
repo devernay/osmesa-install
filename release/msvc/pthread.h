@@ -27,10 +27,16 @@ static inline int pthread_create(pthread_t *t, const void *attr, void *(*f)(void
 {
     pthread_shim_start_ *s = (pthread_shim_start_ *)malloc(sizeof *s);
     (void)attr;
+    if (!s)
+        return -1;
     s->f = f;
     s->a = a;
     *t = CreateThread(NULL, 0, pthread_shim_tramp_, s, 0, NULL);
-    return *t ? 0 : -1;
+    if (!*t) {
+        free(s); /* the thread never ran, so the trampoline did not free it */
+        return -1;
+    }
+    return 0;
 }
 static inline int pthread_join(pthread_t t, void **r)
 {
