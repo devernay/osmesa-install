@@ -1,0 +1,85 @@
+mesa: don't release GLSL program data when deleting an ARB program
+
+gl_program keeps the GLSL fields (sh) and the ARB assembly fields (arb)
+in a union, but deleting a program always released sh.data, the shader
+program data. For an ARB program, sh.data is arb.Instructions: the first
+instruction's opcode was decremented as a reference count, and when it
+was 1 (OPCODE_ABS) Mesa freed the instruction array as program data,
+after detaching as many uniforms as the instruction said it had.
+Undefined behaviour, which upstream crashed in
+_mesa_uniform_detach_all_driver_storage() once a field of the program
+data moved (a larger SHA1_DIGEST_LENGTH, during Mesa 26.0's
+development). In 25.0.7 the uniform count overlaps the second word of
+ABS's unused third source, which is 0, so nothing worse happens than the
+early free. Programs now record whether they are ARB assembly, and only
+GLSL programs release their GLSL fields.
+
+Backport of Mesa 884cf1d39e5 (MR 39243, Mesa 26.0.0) to 25.0.7.
+Backported to 25.0.7: _mesa_delete_program() still tests each pointer
+before ralloc_free(), so the bindless arrays' frees are wrapped as they
+are; the rest is the same code. In 25.0.7 the bindless arrays lie past
+the end of the arb fields, so they were always NULL for ARB programs;
+only sh.data mattered.
+
+diff --git a/src/mesa/main/shader_types.h b/src/mesa/main/shader_types.h
+--- a/src/mesa/main/shader_types.h
++++ b/src/mesa/main/shader_types.h
+@@ -497,6 +497,9 @@ struct gl_program
+    /** whether to skip VARYING_SLOT_PSIZ in st_translate_stream_output_info() */
+    bool skip_pointsize_xfb;
+ 
++   /** Determine whether ::sh or ::arb (below) is valid. */
++   bool is_arb_asm;
++
+    /** A bitfield indicating which vertex shader inputs consume two slots
+     *
+     * This is used for mapping from single-slot input locations in the GL API
+diff --git a/src/mesa/program/program.c b/src/mesa/program/program.c
+--- a/src/mesa/program/program.c
++++ b/src/mesa/program/program.c
+@@ -198,6 +198,7 @@ _mesa_init_gl_program(struct gl_program *prog, gl_shader_stage stage,
+    prog->Format = GL_PROGRAM_FORMAT_ASCII_ARB;
+    prog->info.stage = stage;
+    prog->info.use_legacy_math_rules = is_arb_asm;
++   prog->is_arb_asm = is_arb_asm;
+ 
+    /* Uniforms that lack an initializer in the shader code have an initial
+     * value of zero.  This includes sampler uniforms.
+@@ -264,12 +265,14 @@ _mesa_delete_program(struct gl_context *ctx, struct gl_program *prog)
+       ralloc_free(prog->nir);
+    }
+ 
+-   if (prog->sh.BindlessSamplers) {
+-      ralloc_free(prog->sh.BindlessSamplers);
+-   }
++   if (!prog->is_arb_asm) {
++      if (prog->sh.BindlessSamplers) {
++         ralloc_free(prog->sh.BindlessSamplers);
++      }
+ 
+-   if (prog->sh.BindlessImages) {
+-      ralloc_free(prog->sh.BindlessImages);
++      if (prog->sh.BindlessImages) {
++         ralloc_free(prog->sh.BindlessImages);
++      }
+    }
+ 
+    if (prog->driver_cache_blob) {
+@@ -334,7 +337,8 @@ _mesa_reference_program_(struct gl_context *ctx,
+ 
+       if (p_atomic_dec_zero(&oldProg->RefCount)) {
+          assert(ctx);
+-         _mesa_reference_shader_program_data(&oldProg->sh.data, NULL);
++         if (!oldProg->is_arb_asm)
++            _mesa_reference_shader_program_data(&oldProg->sh.data, NULL);
+          _mesa_delete_program(ctx, oldProg);
+       }
+ 
+@@ -393,6 +397,7 @@ gl_external_samplers(const struct gl_program *prog)
+    GLbitfield external_samplers = 0;
+    GLbitfield mask = prog->SamplersUsed;
+ 
++   assert(!prog->is_arb_asm);
+    while (mask) {
+       int idx = u_bit_scan(&mask);
+       if (prog->sh.SamplerTargets[idx] == TEXTURE_EXTERNAL_INDEX)
