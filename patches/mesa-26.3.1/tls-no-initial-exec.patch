@@ -1,0 +1,31 @@
+util: no initial-exec TLS (OSMesa is linked into dlopen'ed plug-ins)
+
+On glibc, __THREAD_INITIAL_EXEC gives glapi's current dispatch and
+context (_mesa_glapi_tls_Dispatch, _mesa_glapi_tls_Context) the
+initial-exec TLS model, and REALLY_INITIAL_EXEC selects the assembly
+entry points (x86, x86-64, ppc64le) that use it. A shared object with
+initial-exec TLS references needs its whole TLS block in the static TLS
+area, which glibc reserves when the program starts and keeps small for
+the objects loaded later. Since debug_dump_flags() got 4352 bytes of
+thread_local buffers (0886eda4, "util: Make debug_dump_flags thread
+safe", Mesa 25.1), a plug-in that links the static OSMesa has about
+4.4 KB of TLS and fails to dlopen with "cannot allocate memory in static
+TLS block".
+
+Use the default TLS model, as on other systems: the references go
+through TLS descriptors, the TLS block is allocated when the object is
+loaded, and the C entry points are used everywhere. A program that links
+the static library directly still gets the cheaper TLS access, since the
+linker relaxes these references in an executable.
+
+--- a/src/util/u_thread.h
++++ b/src/util/u_thread.h
+@@ -50,7 +50,7 @@
+  * but not with __thread
+  */
+ #define __THREAD_INITIAL_EXEC __thread
+-#elif defined(__GLIBC__)
++#elif 0 /* OSMesa: no initial-exec TLS, see the description of this patch */
+ #define __THREAD_INITIAL_EXEC thread_local __attribute__((tls_model("initial-exec")))
+ #define REALLY_INITIAL_EXEC
+ #else

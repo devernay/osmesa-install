@@ -866,6 +866,7 @@ echo "* applying patches..."
 #llvmpipe-pack-saturate.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: saturating packs on every architecture)
 #hidden-internals.patch only for Mesa 25.0.7 and 26.3.1 (glapi's internal globals and Gallium's debug wrappers hidden: never exported by what links OSMesa)
 #osmesa-meson.patch only for Mesa 26.3.1 (build the OSMesa frontend again, removed in Mesa 25.1, see below)
+#tls-no-initial-exec.patch only for Mesa 26.3.1 (glapi's TLS without the initial-exec model: a plug-in linking the static library can be dlopen'ed)
 #llvmpipe-guardband-viewport.patch only for Mesa 25.0.7 (llvmpipe: viewport clipping without the linear rasterizer, from Mesa 26.3)
 #llvmpipe-lerp-round.patch only for Mesa 25.0.7 (gallivm: round unsigned normalized lerps on every architecture, as x86's SSSE3/AVX2 paths do)
 #gallivm-image-ms-bool.patch only for Mesa 25.0.7 (gallivm: a bool, not a pointer, for lp_build_image_function_type(); an error with MSVC, fixed in Mesa 25.2)
@@ -922,6 +923,7 @@ osmesa-configure-ac.patch \
 gallivm_math_h.patch \
 gallium_llvm.patch \
 llvmpipe-pack-saturate.patch \
+tls-no-initial-exec.patch \
 llvmpipe-guardband-viewport.patch \
 llvmpipe-lerp-round.patch \
 gallivm-image-ms-bool.patch \
@@ -1735,6 +1737,15 @@ else
             echo "::warning::the multithreaded test failed with Mesa $mesaversion (a known rare crash of Mesa <= 18)"
         fi
     fi
+fi
+# plug-in test (Linux): osdemo linked into a shared object against the static library, as plug-ins
+# link it, and loaded with dlopen, as hosts load plug-ins (glibc keeps little static TLS for the
+# objects loaded later, so initial-exec TLS in OSMesa can make dlopen fail)
+if [ "$osname" = Linux ] && [ "$shared" = 0 ] && [ "$mesonbuild" = 1 ]; then
+    $CC $CFLAGS -fPIC -I$osmesaprefix/include -I../../src/util $INCLUDES -Dmain=osdemo_main -c -o osdemo_plugin.o osdemo.c
+    $OSDEMO_LD $CFLAGS -shared -o libosdemo_plugin.so osdemo_plugin.o -L$osmesaprefix/lib $LIBS32 $llvmlibs
+    $CC $CFLAGS -o dlopen_test "$srcdir/osdemo/dlopen_test.c" -ldl
+    ./dlopen_test ./libosdemo_plugin.so osdemo_main image_plugin.tga
 fi
 set +x
 print_elapsed "osdemo build and run" $osdemostart
