@@ -50,6 +50,16 @@
        subdir : 'GL',
      )
    endif
+--- a/src/gallium/targets/osmesa/osmesa.sym
++++ b/src/gallium/targets/osmesa/osmesa.sym
+@@ -14,6 +14,7 @@
+ 		OSMesaPixelStore;
+ 		OSMesaPostprocess;
+ 		gl*;
++		mgl*;
+ 	local:
+ 		*;
+ };
 --- a/src/mapi/glapi/gen/gl_procs.py
 +++ b/src/mapi/glapi/gen/gl_procs.py
 @@ -111,6 +111,15 @@

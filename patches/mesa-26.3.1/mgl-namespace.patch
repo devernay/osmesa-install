@@ -9,7 +9,9 @@ for the glapi of Mesa 25.1 and later (src/mesa/glapi):
   glFoo otherwise, so that the entry points that gl_mangle.h doesn't list
   are mangled too (GLAPI_PREFIX was removed in Mesa 25.1 by 168cf334e87);
 - _glapi_get_stub() also accepts the mglFoo names, so that
-  OSMesaGetProcAddress() works with both glFoo and mglFoo.
+  OSMesaGetProcAddress() works with both glFoo and mglFoo;
+- the version script of the shared library (osmesa.sym, used on Linux)
+  also exports mgl*, otherwise the mangled entry points are local.
 
 --- a/include/GL/gl.h
 +++ b/include/GL/gl.h
@@ -34,6 +36,16 @@ for the glapi of Mesa 25.1 and later (src/mesa/glapi):
        subdir : 'GL',
      )
    endif
+--- a/src/gallium/targets/osmesa/osmesa.sym
++++ b/src/gallium/targets/osmesa/osmesa.sym
+@@ -14,6 +14,7 @@
+ 		OSMesaPixelStore;
+ 		OSMesaPostprocess;
+ 		gl*;
++		mgl*;
+ 	local:
+ 		*;
+ };
 --- a/src/mesa/glapi/mapi_abi.py
 +++ b/src/mesa/glapi/mapi_abi.py
 @@ -241,8 +241,12 @@

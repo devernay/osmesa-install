@@ -1589,6 +1589,13 @@ if [ "$mangled" = 1 ]; then
         mv "$osmesaprefix/lib/libGLU.la" "$osmesaprefix/lib/libMangledGLU.la"
         sed -e s/libGLU/libMangledGLU/g -i.bak "$osmesaprefix/lib/libMangledGLU.la"
         sed -e s/-lGLU/-lMangledGLU/g -i.bak "$osmesaprefix/lib/pkgconfig/glu.pc"
+    else
+        # as for OSMesa: the shared library is installed as libGLU, also make it available as
+        # libMangledGLU (what the osdemos link)
+        for f in "$osmesaprefix/lib/"libGLU.*; do
+            case "$f" in *.la) continue;; esac
+            ln -sf "$(basename "$f")" "$osmesaprefix/lib/libMangledGLU${f#$osmesaprefix/lib/libGLU}"
+        done
     fi
 fi
 # the backups of the seds above (BSD sed needs -i with a suffix)
@@ -1647,6 +1654,10 @@ if [ "$mesonbuild" = 1 ]; then
             LIBS32="$LIBS32 -lsynchronization -lws2_32 -static"
             ;;
     esac
+fi
+if [ "$shared" = 1 ] && [ "$osname" = Linux ]; then
+    # the shared libraries are not in the loader's path: the osdemos find them through their rpath
+    LIBS32="$LIBS32 -Wl,-rpath,$osmesaprefix/lib"
 fi
 if [ "$osname" = Darwin ] || [ "$osname" = Linux ] || [ "$mesonbuild" = 1 ]; then
     # (on Windows, Mesa >= 19 is built as a static library, so the problem below doesn't happen)
