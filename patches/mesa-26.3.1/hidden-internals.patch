@@ -1,0 +1,81 @@
+Hide glapi's internal globals and Gallium's debug wrappers
+
+glapi declares its globals (_mesa_glapi_tls_Dispatch,
+_mesa_glapi_tls_Context and the _mesa_glapi_* functions) with
+_GLAPI_EXPORT, which is visibility("default") with GCC and Clang, so
+that libGL and the DRI driver share them. Gallium's trace, ddebug and
+noop screen wrappers and util_run_tests() are declared PUBLIC.
+
+osmesa-install.sh builds glapi into OSMesa (no GLX or DRI), so nothing
+outside the library uses these names. In the static library they were
+exported by any shared object or program that links it without an
+export list, where they can take the place of (or be replaced by) a Mesa
+libGL's own _mesa_glapi_* in the same process
+(https://github.com/devernay/osmesa-install/issues/86). Make them
+hidden: they still link across the library's objects, the assembly
+entry points included, but are never exported. The mgl*/gl* entry points
+(libgl_public.c, C or assembly) and the OSMesa* functions keep default
+visibility.
+
+Windows is unchanged for glapi: _GLAPI_EXPORT is empty on _WIN32. The
+four wrappers are no longer __declspec(dllexport): the DLL exports what
+osmesa.def lists, and a program linking the static library no longer
+exports them either.
+
+--- a/src/gallium/auxiliary/driver_ddebug/dd_public.h
++++ b/src/gallium/auxiliary/driver_ddebug/dd_public.h
+@@ -34,7 +34,7 @@
+ extern "C" {
+ #endif
+ 
+-PUBLIC struct pipe_screen *
++struct pipe_screen *
+ ddebug_screen_create(struct pipe_screen *screen);
+ 
+ #ifdef __cplusplus
+--- a/src/gallium/auxiliary/driver_noop/noop_public.h
++++ b/src/gallium/auxiliary/driver_noop/noop_public.h
+@@ -28,7 +28,7 @@
+ #endif
+ 
+ struct pipe_screen;
+-PUBLIC struct pipe_screen *noop_screen_create(struct pipe_screen *screen);
++struct pipe_screen *noop_screen_create(struct pipe_screen *screen);
+ 
+ #ifdef __cplusplus
+ }
+--- a/src/gallium/auxiliary/driver_trace/tr_public.h
++++ b/src/gallium/auxiliary/driver_trace/tr_public.h
+@@ -37,7 +37,7 @@
+ struct pipe_screen;
+ struct pipe_context;
+ 
+-PUBLIC struct pipe_screen *
++struct pipe_screen *
+ trace_screen_create(struct pipe_screen *screen);
+ 
+ bool
+--- a/src/gallium/auxiliary/util/u_tests.h
++++ b/src/gallium/auxiliary/util/u_tests.h
+@@ -40,7 +40,7 @@
+ 
+ void util_test_constant_buffer(struct pipe_context *ctx,
+                                struct pipe_resource *constbuf);
+-PUBLIC void util_run_tests(struct pipe_screen *screen);
++void util_run_tests(struct pipe_screen *screen);
+ 
+ #ifdef __cplusplus
+ }
+--- a/src/mesa/glapi/glapi/glapi.h
++++ b/src/mesa/glapi/glapi/glapi.h
+@@ -57,7 +57,9 @@
+ #ifdef _WIN32
+ #  define _GLAPI_EXPORT
+ #elif defined(__GNUC__)
+-#  define _GLAPI_EXPORT __attribute__((visibility("default")))
++   /* glapi is linked into OSMesa (no GLX or DRI): its globals stay inside
++    * the library, or whatever links it statically */
++#  define _GLAPI_EXPORT __attribute__((visibility("hidden")))
+ #else
+ #  define _GLAPI_EXPORT
+ #endif

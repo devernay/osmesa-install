@@ -864,7 +864,7 @@ echo "* applying patches..."
 #mesa-glversion-override.patch
 #osmesa-gallium-driver.patch still valid with Mesa 17.0.3 (Mesa 26.3.1: in its OSMesa frontend, patches/mesa-26.3.1/osmesa)
 #llvmpipe-pack-saturate.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: saturating packs on every architecture)
-#hidden-internals.patch only for Mesa 25.0.7 (glapi's internal globals and Gallium's debug wrappers hidden: never exported by what links OSMesa)
+#hidden-internals.patch only for Mesa 25.0.7 and 26.3.1 (glapi's internal globals and Gallium's debug wrappers hidden: never exported by what links OSMesa)
 #osmesa-meson.patch only for Mesa 26.3.1 (build the OSMesa frontend again, removed in Mesa 25.1, see below)
 #llvmpipe-guardband-viewport.patch only for Mesa 25.0.7 (llvmpipe: viewport clipping without the linear rasterizer, from Mesa 26.3)
 #llvmpipe-lerp-round.patch only for Mesa 25.0.7 (gallivm: round unsigned normalized lerps on every architecture, as x86's SSSE3/AVX2 paths do)
