@@ -14,6 +14,8 @@
 #   needs meson, ninja and a python3 (PYTHON) with the mako, yaml and packaging modules; 18.3.6 for the
 #   autoconf build, and the default on macOS before 10.12, where Mesa 25 was never tested)
 # - SILENT_LOG: redirect output and error to log file (0/1, 0 by default)
+# - BUILD_OSMESA: build and install OSMesa (0/1, 1 by default)
+# - BUILD_GLU: build and install GLU (0/1, 1 by default)
 # - BUILD_OSDEMO: try to compile and run osdemo (0/1, 1 by default)
 # - MANGLED: build a mangled OSMesa and GLU (function names are prefixed with "m") (0/1, 1 by default)
 # - SHARED: build shared OSMesa libraries (0/1, 0 by default)
@@ -250,7 +252,8 @@ else
     echo "Error: osmesadriver must be 1, 2, 3 or 4"
     exit 1
 fi
-if [ "$clean" = 1 ]; then
+# only the stages that run have a source tree to clean
+if [ "$clean" = 1 ] && { [ "$buildosmesa" = 1 ] || [ "$buildglu" = 1 ] || [ "$buildosdemo" = 1 ] || [ "$buildllvm" != 0 ]; }; then
     echo "- clean sources"
 fi
 
@@ -806,6 +809,7 @@ echo "* applying patches..."
 #llvmpipe-guardband-viewport.patch only for Mesa 25.0.7 (llvmpipe: viewport clipping without the linear rasterizer, from Mesa 26.3)
 #llvmpipe-lerp-round.patch only for Mesa 25.0.7 (gallivm: round unsigned normalized lerps on every architecture, as x86's SSSE3/AVX2 paths do)
 #gallivm-image-ms-bool.patch only for Mesa 25.0.7 (gallivm: a bool, not a pointer, for lp_build_image_function_type(); an error with MSVC, fixed in Mesa 25.2)
+#mesa-resource-name-overread.patch only for Mesa 25.0.7 (mesa: don't read past the name when matching a resource without its [0], from Mesa 26.3)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -837,6 +841,7 @@ llvmpipe-pack-saturate.patch \
 llvmpipe-guardband-viewport.patch \
 llvmpipe-lerp-round.patch \
 gallivm-image-ms-bool.patch \
+mesa-resource-name-overread.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then

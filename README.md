@@ -132,7 +132,7 @@ The cache needs zlib: on macOS and Linux, link with `-lz`, the system's zlib (it
 
 [`release/piglit.sh`](release/piglit.sh) runs [piglit](https://gitlab.freedesktop.org/mesa/piglit), Mesa's OpenGL test suite, on a release archive. It compares the results with Mesa 25.0.7's CI expectations for llvmpipe and with our own, so that only regressions count. The release workflow's Linux jobs, and `release/linux-local.sh`, run it on each Linux archive before publishing it: a regression blocks that archive. It runs on Linux, or natively on macOS with MacPorts' cmake, libpng and a Python 3 with mako and numpy. For example, on any machine with podman: `release/piglit.sh local osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-linux-aarch64.tar.xz sanity llvmpipe_gl`.
 
-[PATCHES.md](PATCHES.md#7-piglit-on-osmesa-release-gate) explains how piglit is patched for OSMesa and what the expectation files hold. On Linux aarch64 only, two tests are listed as expected failures in `patches/piglit-6865856/osmesa-fails-linux-aarch64.txt`: `getprogramresourceindex` fails, and `polygon-mode-facing` crashes in some runs (in the others it fails as Mesa expects, as on every platform). PATCHES.md also lists the piglit test bugs we patch.
+[PATCHES.md](PATCHES.md#7-piglit-on-osmesa-release-gate) explains how piglit is patched for OSMesa and what the expectation files hold. On Linux aarch64 only, `polygon-mode-facing` is listed as an expected crash in `patches/piglit-6865856/osmesa-fails-linux-aarch64.txt`: it crashes in some runs (in the others it fails as Mesa expects, as on every platform). PATCHES.md also lists the piglit test bugs we patch.
 
 ## Why these patches?
 

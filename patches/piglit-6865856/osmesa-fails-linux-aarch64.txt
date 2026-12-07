@@ -4,4 +4,3 @@
 # crashes in some runs and fails (as Mesa expects, and as on x86_64 and macOS arm64) in others;
 # can't be reported as stale while it fails: delete this entry once #56 explains the crash
 spec@!opengl 1.1@polygon-mode-facing,Crash|Fail
-spec@arb_program_interface_query@arb_program_interface_query-getprogramresourceindex,Fail
