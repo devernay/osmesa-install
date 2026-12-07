@@ -1,0 +1,73 @@
+mesa/st: report the provoking vertex's colour in flat-shaded feedback
+
+In GL_FEEDBACK mode with flat shading, the draw module's clipper doesn't
+copy the colour to the vertices it creates, so a clipped triangle's
+feedback returned uninitialised memory as the colour of those vertices.
+Feedback now reports the provoking vertex's colour for every vertex of a
+flat-shaded triangle.
+
+Backport of Mesa 04b23a9251d (MR 41441, Mesa 26.2.0) to 25.0.7: the same
+code. Its companion a989ca8c8f3 (lowering opcodes in draw shaders, the
+same upstream work item 15304) needs code that isn't in 25.0.7 and is not
+backported.
+
+diff --git a/src/mesa/state_tracker/st_cb_feedback.c b/src/mesa/state_tracker/st_cb_feedback.c
+--- a/src/mesa/state_tracker/st_cb_feedback.c
++++ b/src/mesa/state_tracker/st_cb_feedback.c
+@@ -84,7 +84,7 @@ feedback_stage( struct draw_stage *stage )
+ 
+ static void
+ feedback_vertex(struct gl_context *ctx, const struct draw_context *draw,
+-                const struct vertex_header *v)
++                const struct vertex_header *v, const struct vertex_header *pv)
+ {
+    struct gl_vertex_program *stvp =
+       (struct gl_vertex_program *)ctx->VertexProgram._Current;
+@@ -107,7 +107,7 @@ feedback_vertex(struct gl_context *ctx, const struct draw_context *draw,
+ 
+    slot = stvp->result_to_output[VARYING_SLOT_COL0];
+    if (slot != 0xff)
+-      color = v->data[slot];
++      color = pv ? pv->data[slot] : v->data[slot];
+    else
+       color = ctx->Current.Attrib[VERT_ATTRIB_COLOR0];
+ 
+@@ -126,11 +126,15 @@ feedback_tri( struct draw_stage *stage, struct prim_header *prim )
+ {
+    struct feedback_stage *fs = feedback_stage(stage);
+    struct draw_context *draw = stage->draw;
++   const struct vertex_header *pv = NULL;
++   if (draw->rasterizer->flatshade)
++      pv = draw->rasterizer->flatshade_first ? prim->v[0] : prim->v[2];
++
+    _mesa_feedback_token(fs->ctx, (GLfloat) GL_POLYGON_TOKEN);
+    _mesa_feedback_token(fs->ctx, (GLfloat) 3); /* three vertices */
+-   feedback_vertex(fs->ctx, draw, prim->v[0]);
+-   feedback_vertex(fs->ctx, draw, prim->v[1]);
+-   feedback_vertex(fs->ctx, draw, prim->v[2]);
++   feedback_vertex(fs->ctx, draw, prim->v[0], pv);
++   feedback_vertex(fs->ctx, draw, prim->v[1], pv);
++   feedback_vertex(fs->ctx, draw, prim->v[2], pv);
+ }
+ 
+ 
+@@ -146,8 +150,8 @@ feedback_line( struct draw_stage *stage, struct prim_header *prim )
+    else {
+       _mesa_feedback_token(fs->ctx, (GLfloat) GL_LINE_TOKEN);
+    }
+-   feedback_vertex(fs->ctx, draw, prim->v[0]);
+-   feedback_vertex(fs->ctx, draw, prim->v[1]);
++   feedback_vertex(fs->ctx, draw, prim->v[0], NULL);
++   feedback_vertex(fs->ctx, draw, prim->v[1], NULL);
+ }
+ 
+ 
+@@ -157,7 +161,7 @@ feedback_point( struct draw_stage *stage, struct prim_header *prim )
+    struct feedback_stage *fs = feedback_stage(stage);
+    struct draw_context *draw = stage->draw;
+    _mesa_feedback_token(fs->ctx, (GLfloat) GL_POINT_TOKEN);
+-   feedback_vertex(fs->ctx, draw, prim->v[0]);
++   feedback_vertex(fs->ctx, draw, prim->v[0], NULL);
+ }
+ 
+ 
