@@ -809,6 +809,7 @@ echo "* applying patches..."
 #llvmpipe-guardband-viewport.patch only for Mesa 25.0.7 (llvmpipe: viewport clipping without the linear rasterizer, from Mesa 26.3)
 #llvmpipe-lerp-round.patch only for Mesa 25.0.7 (gallivm: round unsigned normalized lerps on every architecture, as x86's SSSE3/AVX2 paths do)
 #gallivm-image-ms-bool.patch only for Mesa 25.0.7 (gallivm: a bool, not a pointer, for lp_build_image_function_type(); an error with MSVC, fixed in Mesa 25.2)
+#mesa-resource-name-overread.patch only for Mesa 25.0.7 (mesa: don't read past the name when matching a resource without its [0], from Mesa 26.3)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -840,6 +841,7 @@ llvmpipe-pack-saturate.patch \
 llvmpipe-guardband-viewport.patch \
 llvmpipe-lerp-round.patch \
 gallivm-image-ms-bool.patch \
+mesa-resource-name-overread.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then
