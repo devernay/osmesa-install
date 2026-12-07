@@ -819,6 +819,7 @@ echo "* applying patches..."
 #mesa-texstore-transfer-skips.patch only for Mesa 25.0.7 (mesa: texture uploads with pixel transfer apply the unpack skips, from Mesa 25.2)
 #mesa-clip-blit-order.patch only for Mesa 25.0.7 (mesa: glBlitFramebuffer clips the source before the destination, from Mesa 26.2)
 #gallivm-image-format-qualifier.patch only for Mesa 25.0.7 (gallivm: image texels reinterpreted with the shader's format qualifier, from Mesa 26.3)
+#llvmpipe-snorm-blend-alpha.patch only for Mesa 25.0.7 (llvmpipe: snorm alpha blended separately when only one factor is inverse, from Mesa 26.3)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -860,6 +861,7 @@ mesa-scissor-bitmap-flush.patch \
 mesa-texstore-transfer-skips.patch \
 mesa-clip-blit-order.patch \
 gallivm-image-format-qualifier.patch \
+llvmpipe-snorm-blend-alpha.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then
