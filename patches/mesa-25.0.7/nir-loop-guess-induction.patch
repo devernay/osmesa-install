@@ -1,0 +1,130 @@
+nir/loop_analyze: guess the trip count with the array index's variable
+
+When a loop's limit isn't constant, NIR guesses its trip count from the
+size of an array indexed by an induction variable, and partially unrolls
+the loop that many times. The guess applied the array size to the
+induction variable of the loop's exit condition, which need not be the
+one indexing the array: with "for (i = 0, j = 0; i < n; i++, j += 4)
+a[j] = ...", float a[8], it guessed 8 iterations instead of 2. The guess
+now uses the indexing variable, and gives up when that variable doesn't
+count up from a non-negative start. The unrolled copies keep their exit
+test and the loop stays after them, so the guess mostly changes how many
+iterations are unrolled; but unrolling also drops, in the remaining loop,
+the accesses indexed by the exit test's variable to arrays no longer
+than the guess. With that variable starting below 0, e.g. i = -4 for
+a[6] and j = 0 for c[4], the old guess (8, from c's size applied to i)
+dropped a[4] and a[5], which are in bounds; the fixed guess (4, from j)
+keeps them. The fixed code has a contrived case of its own (two arrays
+of the same size, the other variable's met first, and the exit test's
+variable starting below 0), which Mesa 26.2 and later share. Upstream, a
+wrong guess also made the compiler hang (Mesa work item 15550, RADV).
+
+Backport of Mesa 14a6aa3c15e (MR 42038, Mesa 26.2.0) to 25.0.7.
+Backported to 25.0.7: 25.0.7 guesses only from array accesses in
+guess_loop_limit() (Mesa 26 split it into guess_loop_limit_by_intrinsic()
+and added guess_loop_limit_by_tex() for sample indices), so the change is
+made in guess_loop_limit(); the trip count code is the same. The unit
+tests (src/compiler/nir/tests, not built here) are left out.
+
+diff --git a/src/compiler/nir/nir_loop_analyze.c b/src/compiler/nir/nir_loop_analyze.c
+--- a/src/compiler/nir/nir_loop_analyze.c
++++ b/src/compiler/nir/nir_loop_analyze.c
+@@ -402,7 +402,7 @@ find_array_access_via_induction(loop_info_state *state,
+ }
+ 
+ static unsigned
+-guess_loop_limit(loop_info_state *state)
++guess_loop_limit(loop_info_state *state, nir_scalar *ind)
+ {
+    unsigned min_array_size = UINT_MAX;
+ 
+@@ -423,8 +423,13 @@ guess_loop_limit(loop_info_state *state)
+                find_array_access_via_induction(state,
+                                                nir_src_as_deref(intrin->src[0]),
+                                                &array_idx);
+-            if (array_idx)
+-               min_array_size = MIN2(min_array_size, array_size);
++            if (array_idx) {
++               if (min_array_size > array_size) {
++                  nir_scalar lp_ind = { array_idx->basis, 0 };
++                  *ind = lp_ind;
++                  min_array_size = array_size;
++               }
++            }
+ 
+             if (intrin->intrinsic != nir_intrinsic_copy_deref)
+                continue;
+@@ -433,8 +438,13 @@ guess_loop_limit(loop_info_state *state)
+                find_array_access_via_induction(state,
+                                                nir_src_as_deref(intrin->src[1]),
+                                                &array_idx);
+-            if (array_idx)
+-               min_array_size = MIN2(min_array_size, array_size);
++            if (array_idx) {
++               if (min_array_size > array_size) {
++                  nir_scalar lp_ind = { array_idx->basis, 0 };
++                  *ind = lp_ind;
++                  min_array_size = array_size;
++               }
++            }
+          }
+       }
+    }
+@@ -1082,6 +1092,7 @@ find_trip_count(loop_info_state *state, unsigned execution_mode,
+ 
+       bool limit_rhs;
+       nir_scalar basic_ind = { NULL, 0 };
++      nir_scalar terminator_ind = { NULL, 0 };
+       nir_scalar limit;
+ 
+       if ((alu_op == nir_op_inot || alu_op == nir_op_ieq || alu_op == nir_op_ior) &&
+@@ -1135,8 +1146,12 @@ find_trip_count(loop_info_state *state, unsigned execution_mode,
+          trip_count_known = false;
+ 
+          if (!try_find_limit_of_alu(limit, &limit_val, alu_op, invert_cond, terminator, state)) {
+-            /* Guess loop limit based on array access */
+-            unsigned guessed_loop_limit = guess_loop_limit(state);
++            /* Guess loop limit based on array access, and get the induction
++             * var from the array access which is not necessarily the same
++             * induction var used by the loop terminator.
++             */
++            terminator_ind = basic_ind;
++            unsigned guessed_loop_limit = guess_loop_limit(state, &basic_ind);
+             if (guessed_loop_limit) {
+                limit_val = nir_const_value_for_uint(guessed_loop_limit,
+                                                     basic_ind.def->bit_size);
+@@ -1216,13 +1231,27 @@ find_trip_count(loop_info_state *state, unsigned execution_mode,
+       }
+       nir_const_value step_val = nir_scalar_as_const_value(alu_s);
+ 
+-      int iterations = calculate_iterations(nir_get_scalar(lv->basis, basic_ind.comp), limit,
+-                                            initial_val, step_val, limit_val,
+-                                            step_alu, cond,
+-                                            alu_op, limit_rhs,
+-                                            invert_cond,
+-                                            execution_mode,
+-                                            max_unroll_iterations);
++      int iterations;
++      if (guessed_trip_count && terminator_ind.def != basic_ind.def) {
++         /* TODO: expand to support additional step combinations where needed */
++         if (step_alu->op != nir_op_iadd ||
++             (nir_const_value_as_int(step_val, basic_ind.def->bit_size) <= 0) ||
++             (nir_const_value_as_int(initial_val, basic_ind.def->bit_size) < 0)) {
++            iterations = -1;
++         } else {
++            iterations = get_iteration(nir_op_ilt, initial_val, step_val,
++                                       limit_val, false,
++                                       basic_ind.def->bit_size, execution_mode);
++         }
++      } else {
++         iterations = calculate_iterations(nir_get_scalar(lv->basis, basic_ind.comp), limit,
++                                           initial_val, step_val, limit_val,
++                                           step_alu, cond,
++                                           alu_op, limit_rhs,
++                                           invert_cond,
++                                           execution_mode,
++                                           max_unroll_iterations);
++      }
+ 
+       /* Where we not able to calculate the iteration count */
+       if (iterations == -1) {

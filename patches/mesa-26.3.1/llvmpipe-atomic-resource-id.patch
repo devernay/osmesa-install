@@ -1,0 +1,83 @@
+llvmpipe: number resources and count texture writes atomically
+
+llvmpipe numbers its resources (textures and buffers) from a
+process-wide counter, and counts the texture maps for writing in its
+screen's timestamp, which every context compares with its own copy
+before drawing. OSMesa shares one screen per driver between all
+contexts, and the counter and the timestamp were incremented and read
+without a lock: a data race (undefined behaviour) when several threads
+create or map resources at once, as OSMesa's users do. The resource
+number only serves debugging (it names the resource in debug output),
+and when two timestamp increments race, the value that the contexts
+test still changes, so no wrong rendering was seen. They are now atomic, as
+Mesa ceee300aa5a (MR 38554, Mesa 26.3.0) made the shader and variant
+counters.
+
+Not fixed upstream. The same patch as for 25.0.7; only the context
+differs.
+
+diff --git a/src/gallium/drivers/llvmpipe/lp_state_derived.c b/src/gallium/drivers/llvmpipe/lp_state_derived.c
+--- a/src/gallium/drivers/llvmpipe/lp_state_derived.c
++++ b/src/gallium/drivers/llvmpipe/lp_state_derived.c
+@@ -25,6 +25,7 @@
+  *
+  **************************************************************************/
+ 
++#include "util/u_atomic.h"
+ #include "util/u_math.h"
+ #include "util/u_memory.h"
+ #include "pipe/p_shader_tokens.h"
+@@ -304,11 +305,12 @@ void
+ llvmpipe_update_derived(struct llvmpipe_context *llvmpipe)
+ {
+    struct llvmpipe_screen *lp_screen = llvmpipe_screen(llvmpipe->pipe.screen);
++   const unsigned timestamp = p_atomic_read(&lp_screen->timestamp);
+ 
+    /* Check for updated textures.
+     */
+-   if (llvmpipe->tex_timestamp != lp_screen->timestamp) {
+-      llvmpipe->tex_timestamp = lp_screen->timestamp;
++   if (llvmpipe->tex_timestamp != timestamp) {
++      llvmpipe->tex_timestamp = timestamp;
+       llvmpipe->dirty |= LP_NEW_SAMPLER_VIEW;
+    }
+ 
+diff --git a/src/gallium/drivers/llvmpipe/lp_texture.c b/src/gallium/drivers/llvmpipe/lp_texture.c
+--- a/src/gallium/drivers/llvmpipe/lp_texture.c
++++ b/src/gallium/drivers/llvmpipe/lp_texture.c
+@@ -393,7 +393,7 @@ llvmpipe_resource_create_all(struct pipe_screen *_screen,
+       lpr->residency = calloc(DIV_ROUND_UP(lpr->size_required, residency_granularity * sizeof(uint32_t) * 8), sizeof(uint32_t));
+    }
+ 
+-   lpr->id = id_counter++;
++   lpr->id = p_atomic_fetch_add(&id_counter, 1);
+ 
+ #if MESA_DEBUG
+    simple_mtx_lock(&resource_list_mutex);
+@@ -558,7 +558,7 @@ llvmpipe_resource_from_memobj(struct pipe_screen *pscreen,
+          goto fail;
+       lpr->data = lpmo->mem_alloc->cpu_addr;
+    }
+-   lpr->id = id_counter++;
++   lpr->id = p_atomic_fetch_add(&id_counter, 1);
+    lpr->imported_memory = &lpmo->b;
+    pipe_reference(NULL, &lpmo->reference);
+ 
+@@ -816,7 +816,7 @@ llvmpipe_resource_from_handle(struct pipe_screen *_screen,
+    }
+ 
+ 
+-   lpr->id = id_counter++;
++   lpr->id = p_atomic_fetch_add(&id_counter, 1);
+ 
+ #if MESA_DEBUG
+    simple_mtx_lock(&resource_list_mutex);
+@@ -1077,7 +1077,7 @@ llvmpipe_transfer_map_ms(struct pipe_context *pipe,
+    if (usage & PIPE_MAP_WRITE) {
+       /* Do something to notify sharing contexts of a texture change.
+        */
+-      screen->timestamp++;
++      p_atomic_inc(&screen->timestamp);
+    }
+ 
+    map +=
