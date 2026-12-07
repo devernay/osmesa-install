@@ -1,0 +1,44 @@
+gallivm: query the host CPU features on AArch64 too
+
+On 32-bit Arm, gallivm passes LLVM the CPU features it detects
+(llvm::sys::getHostCPUFeatures()), but on AArch64 LLVM took the features
+from the CPU name alone. On a core whose name implies features it doesn't
+have, llvmpipe's shaders then use them and the program dies with SIGILL:
+e.g. Cortex-X3 without SVE (Qualcomm SM8550/QCS8550). The same detection
+now runs on AArch64. What it changes depends on LLVM:
+- LLVM 22 and later also disable the features that the OS doesn't report
+  (e.g. -sve), which fixes that SIGILL.
+- Up to LLVM 21, including the LLVM 19.1.7 of our release archives, LLVM
+  only reports the features that are present (Linux: /proc/cpuinfo;
+  Windows on ARM: IsProcessorFeaturePresent), so this only adds those
+  and can't remove a feature that the CPU name implies: the SIGILL stays.
+  Carrying LLVM 22's change on LLVM 19.1.7 is
+  https://github.com/devernay/osmesa-install/issues/90
+- macOS: no change, LLVM has no feature detection there (an empty list).
+With LLVM 22, it needs gallivm-llvm22-feature-iterator.patch, applied
+before it.
+
+Backport of Mesa 65b4a553b3f (MR 45130, Mesa 26.3.0) to 25.0.7: the code
+is the same, only the context differs.
+
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp b/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp
+--- a/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp
++++ b/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp
+@@ -324,7 +324,7 @@ void
+ lp_build_fill_mattrs(std::vector<std::string> &MAttrs)
+ {
+ 
+-#if DETECT_ARCH_ARM
++#if DETECT_ARCH_ARM || DETECT_ARCH_AARCH64
+    /* llvm-3.3+ implements sys::getHostCPUFeatures for Arm,
+     * which allows us to enable/disable code generation based
+     * on the results of cpuid on these architectures.
+@@ -385,7 +385,7 @@ lp_build_fill_mattrs(std::vector<std::string> &MAttrs)
+    MAttrs.push_back(util_get_cpu_caps()->has_avx512vl ? "+avx512vl"  : "-avx512vl");
+    MAttrs.push_back(util_get_cpu_caps()->has_avx512vbmi ? "+avx512vbmi"  : "-avx512vbmi");
+ #endif
+-#if DETECT_ARCH_ARM
++#if DETECT_ARCH_ARM || DETECT_ARCH_AARCH64
+    if (!util_get_cpu_caps()->has_neon) {
+       MAttrs.push_back("-neon");
+       MAttrs.push_back("-crypto");
