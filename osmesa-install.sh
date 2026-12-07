@@ -814,6 +814,7 @@ echo "* applying patches..."
 #mesa-texture-matrix-enabled.patch only for Mesa 25.0.7 (mesa: texture matrices that didn't change stay enabled, from Mesa 26.0)
 #mesa-memory-info-zero.patch only for Mesa 25.0.7 (mesa: GL_NVX_gpu_memory_info and GL_ATI_meminfo return 0, not garbage, for what the driver doesn't report, from Mesa 26.3)
 #st-draw-base-nir-cache.patch only for Mesa 25.0.7 (mesa/st: the shader cache keeps the base NIR for the draw module, from Mesa 25.3)
+#st-feedback-ubo-null.patch only for Mesa 25.0.7 (mesa/st: feedback draws skip uniform blocks without a buffer instead of crashing, from Mesa 25.3)
 #st-feedback-flat-color.patch only for Mesa 25.0.7 (mesa/st: flat-shaded feedback reports the provoking vertex's colour, from Mesa 26.2)
 #mesa-scissor-bitmap-flush.patch only for Mesa 25.0.7 (mesa: the glBitmap cache is flushed when the scissor box changes, from Mesa 26.2)
 #mesa-texstore-transfer-skips.patch only for Mesa 25.0.7 (mesa: texture uploads with pixel transfer apply the unpack skips, from Mesa 25.2)
@@ -859,6 +860,7 @@ llvmpipe-atomic-shader-counters.patch \
 mesa-texture-matrix-enabled.patch \
 mesa-memory-info-zero.patch \
 st-draw-base-nir-cache.patch \
+st-feedback-ubo-null.patch \
 st-feedback-flat-color.patch \
 mesa-scissor-bitmap-flush.patch \
 mesa-texstore-transfer-skips.patch \
