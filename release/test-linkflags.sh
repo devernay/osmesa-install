@@ -3,7 +3,9 @@
 # the archive would: only its link-flags.txt, plus -lpthread, which the test program itself uses.
 # The C driver adds no C++ runtime or unwinder, so this catches one missing from link-flags.txt
 # (-lc++, -lstdc++, -lunwind). Then link it again with the C++ driver, like a C++ plug-in, and run
-# both (8 threads, llvmpipe and softpipe).
+# both (8 threads, llvmpipe and softpipe). On Windows, also link them into a plug-in DLL that a host
+# loads, renders with and unloads, 20 times with softpipe, then 20 times with both drivers
+# (osdemo/osmesa_unload_test.c).
 #
 # Usage: release/test-linkflags.sh ARCHIVE CC CXX [LDFLAG...]
 #   ARCHIVE: out/NAME.tar.xz (gcc/clang builds; MSVC has its own test). LDFLAG: e.g. -static
@@ -30,4 +32,15 @@ for driver in "$cc" "$cxx"; do
     fi
     "$exe" 8 20 2
 done
+case "$(uname)" in
+Darwin|Linux) ;;
+*) # Windows (MSYS2)
+    "$cc" -DMANGLED -DOSMESA_UNLOAD_PLUGIN -c osdemo/osmesa_unload_test.c -o "$t/plugin.o" -I"$a/osmesa/include"
+    # shellcheck disable=SC2086
+    "$cxx" -shared "$t/plugin.o" -o "$t/plugin.dll" "$@" -L"$a/osmesa/lib" -L"$a/llvm/lib" $flags
+    "$cc" osdemo/osmesa_unload_test.c -o "$t/unload-host.exe" "$@"
+    # (its watchdog doesn't cover the process's exit)
+    timeout -s TERM 600 "$t/unload-host.exe" "$(cygpath -w "$t/plugin.dll")" 20 60
+    ;;
+esac
 echo "test-linkflags: $name links and runs with $cc and $cxx"

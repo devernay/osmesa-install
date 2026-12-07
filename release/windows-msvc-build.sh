@@ -1,7 +1,7 @@
 #!/bin/bash
-# The Windows MSVC (cl.exe, x64) release build, run by .github/workflows/release.yml in Git Bash on a
-# windows-2025 runner, after ilammy/msvc-dev-cmd (cl, link, lib, dumpbin in PATH). One step per
-# stage, from the repository's root:
+# The Windows MSVC (cl.exe, x64 or ARM64) release build, run by .github/workflows/release.yml in Git
+# Bash on a windows-2025 (x64) or windows-11-arm (ARM64) runner, after ilammy/msvc-dev-cmd (cl, link,
+# lib, dumpbin in PATH, for the runner's architecture). One step per stage, from the repository's root:
 #
 #   release/windows-msvc-build.sh deps-llvm   install ninja (pip)
 #   release/windows-msvc-build.sh deps        install meson, ninja, mako, pyyaml, packaging (pip), winflexbison3 (choco)
@@ -13,6 +13,8 @@
 #   release/windows-msvc-build.sh test-linkflags NAME test the archive with cl and its link-flags.txt
 #
 # Environment: CI_MESA_VERSION, CI_LLVM_VERSION, MSVC_CRT (md: /MD, mt: /MT) (required),
+# MSVC_ARCH (x86_64 or aarch64: the archive's description; x86_64 by default), MSVC_CC (the compiler
+# of Mesa and GLU: cl, the default, or clang-cl; LLVM and the tests are always built with cl),
 # LLVM_PREFIX ($PWD/llvm-$CI_LLVM_VERSION), OSMESA_PREFIX ($PWD/osmesa), MKJOBS (nproc).
 #
 # osmesa-install.sh builds with gcc or clang only. This builds the same thing with cl: the same LLVM
@@ -31,6 +33,15 @@ case "$MSVC_CRT" in
     md) crtflag=-MD crtname=/MD cmakecrt=MultiThreadedDLL;;
     mt) crtflag=-MT crtname=/MT cmakecrt=MultiThreaded;;
     *) echo "Error: MSVC_CRT must be md or mt" >&2; exit 1;;
+esac
+case "${MSVC_ARCH:=x86_64}" in
+    x86_64) runner=windows-2025 platform="Windows 10 and later, x86_64";;
+    aarch64) runner=windows-11-arm platform="Windows 11 on ARM, ARM64";;
+    *) echo "Error: MSVC_ARCH must be x86_64 or aarch64" >&2; exit 1;;
+esac
+case "${MSVC_CC:=cl}" in
+    cl|clang-cl) ;;
+    *) echo "Error: MSVC_CC must be cl or clang-cl" >&2; exit 1;;
 esac
 repo=$(pwd)
 LLVM_PREFIX=${LLVM_PREFIX:-$repo/llvm-$CI_LLVM_VERSION}
@@ -78,8 +89,9 @@ check_dlls() {
 }
 
 # build_tests DIR INCLUDE_DIR LIBPATH...: osmesa_mt_test (as C++, with the pthread shim, as a C++
-# plug-in would) and osdemo (C, GLU), linked with the libraries of link-flags.txt (LINKFLAGS); -WX:
-# linker warnings are errors, e.g. LNK4098 (a CRT mismatch, which would only warn)
+# plug-in would), osdemo (C, GLU) and the plug-in DLL of osmesa_unload_test, linked with the
+# libraries of link-flags.txt (LINKFLAGS), and osmesa_unload_test's host; -WX: linker warnings are
+# errors, e.g. LNK4098 (a CRT mismatch, which would only warn)
 build_tests() {
     local dir=$1 inc=$2 lp='' p
     shift 2
@@ -94,6 +106,12 @@ build_tests() {
     cl -nologo -O2 $crtflag -D_USE_MATH_DEFINES -DUSE_MGL_NAMESPACE -I"$(win "$inc")" \
         "$(win "$repo/osdemo/osdemo.c")" -Fo"$(win "$dir/osdemo.obj")" -Fe"$(win "$dir/osdemo.exe")" \
         -link -WX $lp $LINKFLAGS
+    # shellcheck disable=SC2086
+    cl -nologo -O2 $crtflag -LD -DMANGLED -DOSMESA_UNLOAD_PLUGIN -I"$(win "$inc")" \
+        "$(win "$repo/osdemo/osmesa_unload_test.c")" -Fo"$(win "$dir/osmesa_unload_plugin.obj")" \
+        -Fe"$(win "$dir/osmesa_unload_plugin.dll")" -link -WX $lp $LINKFLAGS
+    cl -nologo -O2 $crtflag "$(win "$repo/osdemo/osmesa_unload_test.c")" -Fo"$(win "$dir/osmesa_unload_test.obj")" \
+        -Fe"$(win "$dir/osmesa_unload_test.exe")" -link -WX
 }
 
 # run_tests DIR: the multithreaded test (softpipe, llvmpipe, mixed; 8 and 32 threads) and osdemo
@@ -102,6 +120,14 @@ run_tests() {
     for d in 0 1 2; do "$1/osmesa_mt_test.exe" 8 20 $d; done
     "$1/osmesa_mt_test.exe" 32 50 2
     (cd "$1" && ./osdemo.exe osdemo.ppm && test -s osdemo.ppm)
+}
+
+# run_unload_test DIR: the plug-in DLL of build_tests loaded, rendered with and unloaded, 20 times
+# with softpipe, then 20 times with both drivers (osdemo/osmesa_unload_test.c). Its watchdog doesn't
+# cover the process's exit: timeout does (Git Bash's coreutils one, not Windows' timeout.exe).
+run_unload_test() {
+    timeout --version >/dev/null || { echo "::error::no coreutils timeout in PATH"; exit 1; }
+    timeout -s TERM 600 "$1/osmesa_unload_test.exe" "$(win "$1/osmesa_unload_plugin.dll")" 20 60
 }
 
 case "$stage" in
@@ -200,7 +226,7 @@ osmesa)
     # (-Dshared-glapi: deprecated in Mesa 25.1, where it does nothing)
     sharedglapi=-Dshared-glapi=disabled
     [ "$newmesa" = 0 ] || sharedglapi=
-    env CC=cl CXX=cl meson setup build-meson --native-file meson-native.ini \
+    env CC="$MSVC_CC" CXX="$MSVC_CC" meson setup build-meson --native-file meson-native.ini \
         --prefix="$(win "$OSMESA_PREFIX")" -Dlibdir=lib -Dbuildtype=release -Db_vscrt="$MSVC_CRT" \
         -Dosmesa=true -Dplatforms=windows -Dglx=disabled -Degl=disabled -Dgbm=disabled \
         -Dgles1=disabled -Dgles2=disabled $sharedglapi -Dvulkan-drivers= \
@@ -256,9 +282,9 @@ osmesa)
         -I$(win "$OSMESA_PREFIX/include")"
     mkdir -p obj # (-Fo: a directory ends with a backslash)
     # shellcheck disable=SC2046,SC2086 # word splitting of the flags and file lists is intended
-    cl $gluflags '-Foobj\' $(grep '\.c$' sources.txt)
+    "$MSVC_CC" $gluflags '-Foobj\' $(grep '\.c$' sources.txt)
     # shellcheck disable=SC2046,SC2086
-    cl $gluflags -EHsc -TP '-Foobj\' $(grep '\.cc$' sources.txt)
+    "$MSVC_CC" $gluflags -EHsc -TP '-Foobj\' $(grep '\.cc$' sources.txt)
     lib -nologo -OUT:"$(win "$OSMESA_PREFIX/lib/MangledGLU.lib")" obj/*.obj
     cp include/GL/glu.h include/GL/glu_mangle.h "$OSMESA_PREFIX/include/GL/"
     ;;
@@ -286,19 +312,21 @@ check)
     LINKFLAGS="MangledGLU.lib MangledOSMesa32.lib $("$LLVM_PREFIX/bin/llvm-config.exe" --link-static --libnames $llvmcomponents | tr -d '\r') $("$LLVM_PREFIX/bin/llvm-config.exe" --link-static --system-libs | tr -d '\r') synchronization.lib ws2_32.lib"
     rm -rf build/tests
     build_tests build/tests "$OSMESA_PREFIX/include" "$lib" "$LLVM_PREFIX/lib"
-    for f in osmesa_mt_test osdemo; do check_dlls "build/tests/$f.exe"; done
+    for f in osmesa_mt_test.exe osdemo.exe osmesa_unload_plugin.dll; do check_dlls "build/tests/$f"; done
     # Mesa's PUBLIC is __declspec(dllexport) on Windows: a program or DLL linking the library also
     # exports those functions (harmless for plug-ins, as with the MinGW archives)
     echo "osmesa_mt_test.exe exports: $(dumpbin -nologo -EXPORTS "$(win build/tests/osmesa_mt_test.exe)" | tr -d '\r' | grep -cE ' (mgl|OSMesa)[A-Za-z]' || true) mgl*/OSMesa* functions"
     run_tests build/tests
+    run_unload_test build/tests
     ;;
 package)
     name=$1
     mkdir -p out
-    echo "  windows-2025 runner, $(cl 2>&1 | tr -d '\r' | head -n 1), $crtname, for Windows 10 and later" > "out/$name.buildinfo"
+    if [ "$MSVC_CC" = cl ]; then ccversion=$(cl 2>&1 | tr -d '\r' | head -n 1); else ccversion=$("$MSVC_CC" --version | tr -d '\r' | head -n 1); fi
+    echo "  $runner runner, $ccversion, $crtname, for ${platform%%,*}" > "out/$name.buildinfo"
     # (Mesa's osmesa.pc has the OSMesa API version, 8.0.0)
     MSVC_CRT=$MSVC_CRT MESA_VERSION=$CI_MESA_VERSION bash release/package.sh "$name" "$OSMESA_PREFIX" "$LLVM_PREFIX" build out \
-        "Windows 10 and later, x86_64, MSVC (cl), $crtname CRT"
+        "$platform, MSVC ($MSVC_CC), $crtname CRT"
     tar tJf "out/$name.tar.xz" | sed -n 1,40p
     # link-flags.txt has library names only, no paths (link.exe finds them with -LIBPATH:)
     flags=$(tar xJOf "out/$name.tar.xz" "$name/link-flags.txt" | tr -d '\r')
@@ -341,8 +369,9 @@ test-linkflags)
     a=$t/$name
     LINKFLAGS=$(tr -d '\r' < "$a/link-flags.txt")
     build_tests "$t/bin" "$a/osmesa/include" "$a/osmesa/lib" "$a/llvm/lib"
-    for f in osmesa_mt_test osdemo; do check_dlls "$t/bin/$f.exe"; done
+    for f in osmesa_mt_test.exe osdemo.exe osmesa_unload_plugin.dll; do check_dlls "$t/bin/$f"; done
     run_tests "$t/bin"
+    run_unload_test "$t/bin"
     ;;
 *)
     echo "Error: unknown stage $stage" >&2; exit 1;;

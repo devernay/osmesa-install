@@ -1,0 +1,120 @@
+Build with clang-cl
+
+util/u_atomic: whenever _MSC_VER is defined (cl and clang-cl),
+u_atomic.h uses MSVC's intrinsics, including the lowercase
+_interlockedadd, _interlockedadd64, _interlockedincrement64,
+_interlockeddecrement64, _interlockedexchangeadd64 and
+_interlockedexchange64, which MSVC's intrin0.inl.h declares but clang-cl's
+intrin.h doesn't. With clang, build them from the _Interlocked*
+intrinsics, which it has.
+
+meson: lld-link, clang-cl's linker, only warns about -Wl,--version-script
+and -Wl,--dynamic-list, so the checks for them passed, and the OSMesa
+DLL's link then failed on its version script ("unknown file type"):
+don't check them with MSVC-style compilers. (Mesa 26.x skips the
+version-script check on all of Windows; this keeps it for MinGW, whose
+builds use the version script. The dynamic-list check and u_atomic.h are
+not fixed upstream.)
+
+--- a/meson.build
++++ b/meson.build
+@@ -1524,14 +1524,15 @@
+   ld_args_bsymbolic += '-Wl,-Bsymbolic'
+ endif
+ with_ld_version_script = false
+-if cc.links('int main() { return 0; }',
++# (lld-link, clang-cl's linker, warns about the -Wl, arguments but links)
++if cc.get_argument_syntax() != 'msvc' and cc.links('int main() { return 0; }',
+             args : '-Wl,--version-script=@0@'.format(
+               join_paths(meson.current_source_dir(), 'build-support/conftest.map')),
+             name : 'version-script')
+   with_ld_version_script = true
+ endif
+ with_ld_dynamic_list = false
+-if cc.links('int main() { return 0; }',
++if cc.get_argument_syntax() != 'msvc' and cc.links('int main() { return 0; }',
+             args : '-Wl,--dynamic-list=@0@'.format(
+               join_paths(meson.current_source_dir(), 'build-support/conftest.dyn')),
+             name : 'dynamic-list')
+--- a/src/util/u_atomic.h
++++ b/src/util/u_atomic.h
+@@ -119,6 +119,33 @@
+ #include <intrin.h>
+ #include <assert.h>
+ 
++#if defined(__clang__)
++/* clang-cl has the _Interlocked* intrinsics, but not MSVC's lowercase
++ * _interlocked* functions (intrin0.inl.h): define them from the former.
++ */
++static __forceinline long p_atomic_msvc_add(long volatile *_Addend, long _Value)
++{
++   return _InterlockedExchangeAdd(_Addend, _Value) + _Value;
++}
++
++static __forceinline __int64 p_atomic_msvc_add64(__int64 volatile *_Addend, __int64 _Value)
++{
++   return _InterlockedExchangeAdd64(_Addend, _Value) + _Value;
++}
++
++#define p_atomic_msvc_increment64 _InterlockedIncrement64
++#define p_atomic_msvc_decrement64 _InterlockedDecrement64
++#define p_atomic_msvc_exchangeadd64 _InterlockedExchangeAdd64
++#define p_atomic_msvc_exchange64 _InterlockedExchange64
++#else
++#define p_atomic_msvc_add _interlockedadd
++#define p_atomic_msvc_add64 _interlockedadd64
++#define p_atomic_msvc_increment64 _interlockedincrement64
++#define p_atomic_msvc_decrement64 _interlockeddecrement64
++#define p_atomic_msvc_exchangeadd64 _interlockedexchangeadd64
++#define p_atomic_msvc_exchange64 _interlockedexchange64
++#endif
++
+ __forceinline char _interlockedadd8(char volatile * _Addend, char _Value)
+ {
+    return _InterlockedExchangeAdd8(_Addend, _Value) + _Value;
+@@ -149,7 +176,7 @@
+    sizeof *(_v) == sizeof(char)    ? p_atomic_add_return((_v), 1) : \
+    sizeof *(_v) == sizeof(short)   ? _InterlockedIncrement16((short *)  (_v)) : \
+    sizeof *(_v) == sizeof(long)    ? _InterlockedIncrement  ((long *)   (_v)) : \
+-   sizeof *(_v) == sizeof(__int64) ? _interlockedincrement64((__int64 *)(_v)) : \
++   sizeof *(_v) == sizeof(__int64) ? p_atomic_msvc_increment64((__int64 *)(_v)) : \
+                                      (assert(!"should not get here"), 0))
+ 
+ #define p_atomic_dec(_v) \
+@@ -159,7 +186,7 @@
+    sizeof *(_v) == sizeof(char)    ? p_atomic_add_return((_v), -1) : \
+    sizeof *(_v) == sizeof(short)   ? _InterlockedDecrement16((short *)  (_v)) : \
+    sizeof *(_v) == sizeof(long)    ? _InterlockedDecrement  ((long *)   (_v)) : \
+-   sizeof *(_v) == sizeof(__int64) ? _interlockeddecrement64((__int64 *)(_v)) : \
++   sizeof *(_v) == sizeof(__int64) ? p_atomic_msvc_decrement64((__int64 *)(_v)) : \
+                                      (assert(!"should not get here"), 0))
+ 
+ #define p_atomic_add(_v, _i) \
+@@ -168,15 +195,15 @@
+ #define p_atomic_add_return(_v, _i) (\
+    sizeof *(_v) == sizeof(char)    ? _interlockedadd8 ((char *)   (_v), (char) (_i)) : \
+    sizeof *(_v) == sizeof(short)   ? _interlockedadd16((short *)  (_v), (short) (_i)) : \
+-   sizeof *(_v) == sizeof(long)    ? _interlockedadd  ((long *)   (_v), (long) (_i)) : \
+-   sizeof *(_v) == sizeof(__int64) ? _interlockedadd64((__int64 *)(_v), (__int64) (_i)) : \
++   sizeof *(_v) == sizeof(long)    ? p_atomic_msvc_add  ((long *)   (_v), (long) (_i)) : \
++   sizeof *(_v) == sizeof(__int64) ? p_atomic_msvc_add64((__int64 *)(_v), (__int64) (_i)) : \
+                                      (assert(!"should not get here"), 0))
+ 
+ #define p_atomic_fetch_add(_v, _i) (\
+    sizeof *(_v) == sizeof(char)    ? _InterlockedExchangeAdd8 ((char *)   (_v), (char) (_i)) : \
+    sizeof *(_v) == sizeof(short)   ? _InterlockedExchangeAdd16((short *)  (_v), (short) (_i)) : \
+    sizeof *(_v) == sizeof(long)    ? _InterlockedExchangeAdd  ((long *)   (_v), (long) (_i)) : \
+-   sizeof *(_v) == sizeof(__int64) ? _interlockedexchangeadd64((__int64 *)(_v), (__int64) (_i)) : \
++   sizeof *(_v) == sizeof(__int64) ? p_atomic_msvc_exchangeadd64((__int64 *)(_v), (__int64) (_i)) : \
+                                      (assert(!"should not get here"), 0))
+ 
+ #define p_atomic_cmpxchg(_v, _old, _new) (\
+@@ -197,7 +224,7 @@
+    sizeof *(_v) == sizeof(char)    ? _InterlockedExchange8 ((char *)   (_v), (char)   (_new)) : \
+    sizeof *(_v) == sizeof(short)   ? _InterlockedExchange16((short *)  (_v), (short)  (_new)) : \
+    sizeof *(_v) == sizeof(long)    ? _InterlockedExchange  ((long *)   (_v), (long)   (_new)) : \
+-   sizeof *(_v) == sizeof(__int64) ? _interlockedexchange64((__int64 *)(_v), (__int64)(_new)) : \
++   sizeof *(_v) == sizeof(__int64) ? p_atomic_msvc_exchange64((__int64 *)(_v), (__int64)(_new)) : \
+                                      (assert(!"should not get here"), 0))
+ 
+ #endif
