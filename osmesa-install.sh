@@ -1573,6 +1573,16 @@ if [ "$shared" = 1 ]; then
     confopts="${confopts} --disable-static --enable-shared"
 else
     confopts="${confopts} --enable-static --disable-shared"
+    case "$osname" in
+        Darwin|Msys*|MSYS*|MINGW*) ;;
+        *)
+            # libtool compiles a static-only library without -fPIC: make GLU position-independent, as
+            # Mesa's and LLVM's static libraries are, so that it can go into a plug-in (a shared
+            # object) on Linux and the other ELF systems. macOS code is always PIC, and on MinGW
+            # libtool's PIC flag adds -DDLL_EXPORT.
+            confopts="${confopts} --with-pic"
+            ;;
+    esac
 fi
 if [ "$mangled" = 1 ]; then
     confopts="${confopts} \
@@ -1748,6 +1758,13 @@ if [ "$osname" = Linux ] && [ "$shared" = 0 ] && [ "$mesonbuild" = 1 ]; then
     $OSDEMO_LD $CFLAGS -shared -o libosdemo_plugin.so osdemo_plugin.o -L$osmesaprefix/lib $LIBS32 $llvmlibs
     $CC $CFLAGS -o dlopen_test "$srcdir/osdemo/dlopen_test.c" -ldl
     ./dlopen_test ./libosdemo_plugin.so osdemo_main image_plugin.tga
+    # the whole static GLU linked into a shared object: fails if GLU isn't position-independent code
+    # (the plug-in above only uses GLU's quadrics, which link either way)
+    if [ "$mangled" = 1 ]; then glulib=libMangledGLU.a; else glulib=libGLU.a; fi
+    if ! $CC $CFLAGS -shared -o libglu_pic_test.so -Wl,--whole-archive "$osmesaprefix/lib/$glulib" -Wl,--no-whole-archive; then
+        echo "Error: $osmesaprefix/lib/$glulib can't be linked into a shared object: it is not position-independent code"
+        exit 1
+    fi
 fi
 set +x
 print_elapsed "osdemo build and run" $osdemostart
