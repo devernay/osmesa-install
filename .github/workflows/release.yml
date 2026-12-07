@@ -16,19 +16,24 @@ name: release
 #   platform adds its archives (with ARCHIVE.sha256) to the GitHub release as soon as they pass, the
 #   first one creating it as a pre-release, so that no binary is lost if another platform fails.
 #   The release job then checks every archive, writes SHA256SUMS and makes it a full release if
-#   every platform's archive is there (release/publish.sh, release/finalize.sh).
+#   every platform's archive is there (release/publish.sh, release/finalize.sh), or lists the
+#   missing platforms. On a tag, each LLVM and OSMesa job first checks whether its platform's archive
+#   is already in the release (release/published.sh) and, if so, skips its other steps: a re-run of
+#   the failed jobs, or a run on the tag by hand, rebuilds and publishes only the missing platforms
+#   (the archives are not bit-for-bit reproducible, and publish.sh never replaces one).
 #   Fallback when GitHub's macOS runners are unavailable: set the repository variable
 #   CI_MACOS_ON_VM=1 before pushing the tag. The macOS jobs then don't run on tags, and
 #   release/macos-vm.sh --upload builds the macos14 archives in local macOS 14 VMs and adds them (it
 #   can also do so if the GitHub macOS jobs failed). The release stays a pre-release until the
 #   macos15 archives are added: once the runners are back, delete the variable (else the macOS jobs
-#   still don't run on the tag), then run this workflow on the tag. That run's publish jobs all
-#   fail after adding what's missing: the archives already there are kept.
+#   still don't run on the tag), then run this workflow on the tag, which builds only the missing
+#   macos15 archives.
 #   Likewise for Linux: CI_LINUX_LOCAL=1 skips the Linux jobs on tags, and release/linux-local.sh
 #   --upload builds the Linux archives in local rockylinux:9 containers (release/linux-build.sh,
 #   the same steps as the Linux jobs) and adds them.
 # - workflow_dispatch: builds every platform and keeps the archives as workflow artifacts; run on a
-#   tag (gh workflow run release.yml --ref TAG), it also publishes them, as for a tag push.
+#   tag (gh workflow run release.yml --ref TAG), it builds only the platforms missing from the
+#   release and publishes them, as for a tag push.
 # - Pull requests changing this workflow, release/, .github/macports-mesa25.yaml, the patches of the
 #   released Mesa or the piglit patches: build and check everything (piglit included), upload nothing.
 #   For an osmesa-install.sh change that affects the build, run the workflow by hand on the branch.
@@ -83,20 +88,26 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
+      # on a tag: skip the platform if it is already in the release (release/published.sh)
+      - name: Already in the release?
+        id: published
+        if: github.ref_type == 'tag'
+        run: bash release/published.sh "$GITHUB_REF_NAME" ${{ matrix.macos }}-${{ matrix.arch }} || [ $? = 1 ]
       - name: Look for a cached LLVM
         id: llvm-cache
+        if: steps.published.outputs.published != 'true'
         uses: actions/cache/restore@v6
         with:
           path: ~/llvm-${{ env.CI_LLVM_VERSION }}
           key: release-macos-${{ matrix.arch }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
           lookup-only: true
       - name: Install MacPorts (cached)
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         uses: melusina-org/setup-macports@v1
         with:
           parameters: .github/macports-mesa25.yaml
       - name: Build LLVM
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         run: |
           export PATH=/opt/local/bin:/opt/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin # MacPorts only
           mkdir -p build "$HOME/osmesa" "$HOME/llvm-$CI_LLVM_VERSION"
@@ -105,7 +116,7 @@ jobs:
               BUILD_OSMESA=0 BUILD_GLU=0 BUILD_OSDEMO=0 MKJOBS=$(sysctl -n hw.ncpu) \
               bash ../osmesa-install.sh
       - name: Cache LLVM
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/llvm-${{ env.CI_LLVM_VERSION }}
@@ -128,16 +139,26 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
+      - name: No CRLF in the checkout (scripts)
+        shell: bash # before MSYS2 is set up
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
+      # on a tag: skip the platform if it is already in the release (release/published.sh)
+      - name: Already in the release?
+        id: published
+        if: github.ref_type == 'tag'
+        shell: bash # before MSYS2 is set up
+        run: bash release/published.sh "$GITHUB_REF_NAME" windows-${{ matrix.platform }}-${{ matrix.arch }} || [ $? = 1 ]
       - name: Look for a cached LLVM
         id: llvm-cache
+        if: steps.published.outputs.published != 'true'
         uses: actions/cache/restore@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
           key: release-windows-${{ matrix.platform }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
           lookup-only: true
       - uses: msys2/setup-msys2@v2
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         with:
           msystem: ${{ matrix.msystem }}
           update: true
@@ -145,7 +166,7 @@ jobs:
           install: make patch diffutils tar xz curl
           pacboy: ${{ matrix.compilers }} cmake:p python:p
       - name: Build LLVM
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         run: |
           llvm="$PWD/llvm-$CI_LLVM_VERSION"
           mkdir -p build "$HOME/osmesa" "$llvm"
@@ -154,7 +175,7 @@ jobs:
               CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} BUILD_OSMESA=0 BUILD_GLU=0 BUILD_OSDEMO=0 MKJOBS=$(nproc) \
               bash ../osmesa-install.sh
       - name: Cache LLVM
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         uses: actions/cache/save@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
@@ -180,25 +201,31 @@ jobs:
       - name: No CRLF in the checkout (scripts)
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
+      # on a tag: skip the platform if it is already in the release (release/published.sh)
+      - name: Already in the release?
+        id: published
+        if: github.ref_type == 'tag'
+        run: bash release/published.sh "$GITHUB_REF_NAME" windows-msvc-${{ matrix.crt }}-x86_64 || [ $? = 1 ]
       - name: Look for a cached LLVM
         id: llvm-cache
+        if: steps.published.outputs.published != 'true'
         uses: actions/cache/restore@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
           key: release-windows-msvc-${{ matrix.crt }}-x86_64-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
           lookup-only: true
       - uses: ilammy/msvc-dev-cmd@v1
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         with:
           arch: x64
       - name: Install ninja
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh deps-llvm
       - name: Build LLVM
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh llvm
       - name: Cache LLVM
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         uses: actions/cache/save@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
@@ -221,20 +248,27 @@ jobs:
       - name: Install git (for actions/checkout)
         run: dnf install -y git
       - uses: actions/checkout@v7
+      # on a tag: skip the platform if it is already in the release (release/published.sh)
+      - name: Already in the release?
+        id: published
+        if: github.ref_type == 'tag'
+        run: bash release/published.sh "$GITHUB_REF_NAME" linux-${{ matrix.arch }} || [ $? = 1 ]
       - name: Install the build tools
+        if: steps.published.outputs.published != 'true'
         run: bash release/linux-build.sh deps-llvm
       - name: Look for a cached LLVM
         id: llvm-cache
+        if: steps.published.outputs.published != 'true'
         uses: actions/cache/restore@v6
         with:
           path: /root/llvm-${{ env.CI_LLVM_VERSION }}
           key: release-linux-rocky9-gcc14-${{ matrix.arch }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
           lookup-only: true
       - name: Build LLVM
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         run: bash release/linux-build.sh llvm
       - name: Cache LLVM
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && steps.published.outputs.published != 'true'
         uses: actions/cache/save@v6
         with:
           path: /root/llvm-${{ env.CI_LLVM_VERSION }}
@@ -265,19 +299,28 @@ jobs:
       NAME: osmesa-install-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-${{ matrix.macos }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
+      # on a tag: skip the platform if it is already in the release (release/published.sh)
+      - name: Already in the release?
+        id: published
+        if: github.ref_type == 'tag'
+        run: bash release/published.sh "$GITHUB_REF_NAME" ${{ matrix.macos }}-${{ matrix.arch }} || [ $? = 1 ]
       # if the cache is missing (e.g. its save failed), osmesa-install.sh builds LLVM (LLVM_BUILD=auto)
       - name: Restore LLVM
+        if: steps.published.outputs.published != 'true'
         uses: actions/cache/restore@v6
         with:
           path: ~/llvm-${{ env.CI_LLVM_VERSION }}
           key: release-macos-${{ matrix.arch }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
       - name: Install MacPorts (cached)
+        if: steps.published.outputs.published != 'true'
         uses: melusina-org/setup-macports@v1
         with:
           parameters: .github/macports-mesa25.yaml
       - name: MacPorts only (no Homebrew)
+        if: steps.published.outputs.published != 'true'
         run: echo "PATH=/opt/local/bin:/opt/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin" >> "$GITHUB_ENV"
       - name: Build OSMesa, GLU and osdemo
+        if: steps.published.outputs.published != 'true'
         run: |
           mkdir -p build "$HOME/osmesa" "$HOME/llvm-$CI_LLVM_VERSION"
           cd build
@@ -286,8 +329,10 @@ jobs:
               bash ../osmesa-install.sh
       # mangling, zlib, architecture, minimum macOS (MACOSX_DEPLOYMENT_TARGET), system libraries only
       - name: Check the libraries and test programs
+        if: steps.published.outputs.published != 'true'
         run: LLVM_PREFIX="$HOME/llvm-$CI_LLVM_VERSION" bash release/check-install.sh "$HOME/osmesa" build ${{ matrix.arch }}
       - name: Package
+        if: steps.published.outputs.published != 'true'
         run: |
           mkdir -p out
           echo "  macOS $(sw_vers -productVersion) runner, $(xcodebuild -version | head -1), Apple clang $(clang -dumpversion), MacPorts, MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET" > "out/$NAME.buildinfo"
@@ -295,9 +340,10 @@ jobs:
               "macOS ${MACOSX_DEPLOYMENT_TARGET} and later, ${{ matrix.arch }}"
           tar tJf "out/$NAME.tar.xz" | sed -n 1,40p
       - name: Test the archive with its link-flags.txt
+        if: steps.published.outputs.published != 'true'
         run: bash release/test-linkflags.sh "out/$NAME.tar.xz" /usr/bin/clang /usr/bin/clang++
       - uses: actions/upload-artifact@v6
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.published.outputs.published != 'true'
         with:
           name: ${{ env.NAME }}
           path: out/${{ env.NAME }}.tar.xz
@@ -322,9 +368,19 @@ jobs:
     env:
       NAME: osmesa-install-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-windows-${{ matrix.platform }}-${{ matrix.arch }}
     steps:
+      - name: No CRLF in the checkout (scripts)
+        shell: bash # before MSYS2 is set up
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
+      # on a tag: skip the platform if it is already in the release (release/published.sh)
+      - name: Already in the release?
+        id: published
+        if: github.ref_type == 'tag'
+        shell: bash # before MSYS2 is set up
+        run: bash release/published.sh "$GITHUB_REF_NAME" windows-${{ matrix.platform }}-${{ matrix.arch }} || [ $? = 1 ]
       # if the cache is missing (e.g. its save failed), osmesa-install.sh builds LLVM (LLVM_BUILD=auto)
       - name: Restore LLVM
+        if: steps.published.outputs.published != 'true'
         uses: actions/cache/restore@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
@@ -332,6 +388,7 @@ jobs:
       # freeglut: GL/glut.h, for the osdemos. No zlib: Mesa has no shader cache on Windows, and
       # LLVM is built without zlib
       - uses: msys2/setup-msys2@v2
+        if: steps.published.outputs.published != 'true'
         with:
           msystem: ${{ matrix.msystem }}
           update: true
@@ -343,6 +400,7 @@ jobs:
             python:p python-mako:p python-yaml:p python-packaging:p
             freeglut:p
       - name: Build OSMesa, GLU and osdemo
+        if: steps.published.outputs.published != 'true'
         run: |
           llvm="$PWD/llvm-$CI_LLVM_VERSION"
           mkdir -p build "$HOME/osmesa" "$llvm"
@@ -352,8 +410,10 @@ jobs:
               bash ../osmesa-install.sh
       # mangling, no zlib, architecture, only Windows system DLLs (no MSYS2 DLLs)
       - name: Check the libraries and test programs
+        if: steps.published.outputs.published != 'true'
         run: bash release/check-install.sh "$HOME/osmesa" build ${{ matrix.arch }}
       - name: Package
+        if: steps.published.outputs.published != 'true'
         run: |
           mkdir -p out
           echo "  ${{ matrix.runner }} runner, MSYS2 ${{ matrix.msystem }}, $(${{ matrix.cc }} --version | head -1), for ${{ matrix.arch == 'aarch64' && 'Windows 11 on ARM' || 'Windows 10 and later' }}" > "out/$NAME.buildinfo"
@@ -362,9 +422,10 @@ jobs:
           tar tJf "out/$NAME.tar.xz" | sed -n 1,40p
       # -static, as the plug-ins link
       - name: Test the archive with its link-flags.txt
+        if: steps.published.outputs.published != 'true'
         run: bash release/test-linkflags.sh "out/$NAME.tar.xz" ${{ matrix.cc }} ${{ matrix.cxx }} -static
       - uses: actions/upload-artifact@v6
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.published.outputs.published != 'true'
         with:
           name: ${{ env.NAME }}
           path: out/${{ env.NAME }}.tar.xz
@@ -391,32 +452,46 @@ jobs:
       - name: No CRLF in the checkout (scripts, patches, gl_mangle.h.in)
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
+      # on a tag: skip the platform if it is already in the release (release/published.sh)
+      - name: Already in the release?
+        id: published
+        if: github.ref_type == 'tag'
+        run: bash release/published.sh "$GITHUB_REF_NAME" windows-msvc-${{ matrix.crt }}-x86_64 || [ $? = 1 ]
       # if the cache is missing (e.g. its save failed), the osmesa stage builds LLVM
       - name: Restore LLVM
+        if: steps.published.outputs.published != 'true'
         uses: actions/cache/restore@v6
         with:
           path: llvm-${{ env.CI_LLVM_VERSION }}
           key: release-windows-msvc-${{ matrix.crt }}-x86_64-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
       - uses: actions/setup-python@v6
+        if: steps.published.outputs.published != 'true'
         with:
           python-version: '3.13'
       - name: Install meson, ninja, mako, pyyaml, packaging, winflexbison
+        if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh deps
       - uses: ilammy/msvc-dev-cmd@v1
+        if: steps.published.outputs.published != 'true'
         with:
           arch: x64
       - name: Build OSMesa and GLU
+        if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh osmesa
       - name: Check the libraries and run the test programs
+        if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh check
       - name: Package
+        if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh package "$NAME"
       - name: Test the archive with CMake (find_package(OSMesa CONFIG), OSMesa::OSMesa, OSMesa::GLU)
+        if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh test-cmake "$NAME"
       - name: Test the archive with its link-flags.txt (cl)
+        if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh test-linkflags "$NAME"
       - uses: actions/upload-artifact@v6
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.published.outputs.published != 'true'
         with:
           name: ${{ env.NAME }}
           path: out/${{ env.NAME }}.tar.xz
@@ -442,42 +517,55 @@ jobs:
       - name: Install git (for actions/checkout)
         run: dnf install -y git
       - uses: actions/checkout@v7
+      # on a tag: skip the platform if it is already in the release (release/published.sh)
+      - name: Already in the release?
+        id: published
+        if: github.ref_type == 'tag'
+        run: bash release/published.sh "$GITHUB_REF_NAME" linux-${{ matrix.arch }} || [ $? = 1 ]
       - name: Install build dependencies
+        if: steps.published.outputs.published != 'true'
         run: bash release/linux-build.sh deps
       # if the cache is missing (e.g. its save failed), osmesa-install.sh builds LLVM (LLVM_BUILD=auto)
       - name: Restore LLVM
+        if: steps.published.outputs.published != 'true'
         uses: actions/cache/restore@v6
         with:
           path: /root/llvm-${{ env.CI_LLVM_VERSION }}
           key: release-linux-rocky9-gcc14-${{ matrix.arch }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_LLVM_CACHE_VERSION }}
       - name: Build OSMesa, GLU and osdemo
+        if: steps.published.outputs.published != 'true'
         run: bash release/linux-build.sh osmesa
       - name: Check the libraries
+        if: steps.published.outputs.published != 'true'
         run: bash release/linux-build.sh check ${{ matrix.arch }}
       - name: Package
+        if: steps.published.outputs.published != 'true'
         run: bash release/linux-build.sh package "$NAME" ${{ matrix.arch }}
       - name: Test the archive with CMake (find_package(OSMesa CONFIG), OSMesa::OSMesa)
+        if: steps.published.outputs.published != 'true'
         run: bash release/linux-build.sh test-cmake "$NAME"
       - name: Test the archive with pkg-config (pkg-config --static --cflags --libs osmesa)
+        if: steps.published.outputs.published != 'true'
         run: bash release/linux-build.sh test-pkgconfig "$NAME"
       # release gate: piglit's OpenGL tests on the archive (release/piglit.sh), compared with Mesa's
       # llvmpipe CI expectations and ours (patches/piglit-*/osmesa-*.txt): new failures fail the job,
       # so the archive isn't published
       - name: piglit (OpenGL tests on OSMesa)
+        if: steps.published.outputs.published != 'true'
         # about 10-15 min on GitHub's 4-CPU runners (piglit's build, sanity and llvmpipe_gl)
         timeout-minutes: 60
         run: |
           bash release/piglit.sh deps > /tmp/piglit-deps.log 2>&1 || { tail -n 30 /tmp/piglit-deps.log; exit 1; }
           WORK=/root/piglit-work JOBS=$(nproc) bash release/piglit.sh all "out/$NAME.tar.xz" sanity llvmpipe_gl
       - uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.published.outputs.published != 'true' }}
         with:
           # not "-linux-": the publish job downloads the archives with that pattern
           name: piglit-results-${{ matrix.arch }}
           path: /root/piglit-work/results
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v6
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.published.outputs.published != 'true'
         with:
           name: ${{ env.NAME }}
           path: out/${{ env.NAME }}.tar.xz
@@ -509,7 +597,18 @@ jobs:
           merge-multiple: true
       - name: Add the archives to the release
         run: |
-          ls assets/*.tar.xz || { echo "::error::no macOS archive was built"; exit 1; }
+          # drop the archives whose platform is already in the release: the earlier attempts' artifacts
+          # of a re-run, which may differ from the published ones (publish.sh never replaces one)
+          for f in assets/*.tar.xz; do
+            [ -e "$f" ] || continue
+            p=${f#assets/osmesa-install-$TAG-}; p=${p%.tar.xz}
+            if bash release/published.sh "$TAG" "$p"; then rm -f "$f"; fi
+          done
+          # none left: fine if they are all in the release already
+          if ! ls assets/*.tar.xz 2>/dev/null; then
+            bash release/published.sh "$TAG" 'macos*' || { echo "::error::no macOS archive was built"; exit 1; }
+            exit 0
+          fi
           bash release/publish.sh "$TAG" assets/*.tar.xz
 
   publish-windows:
@@ -533,7 +632,18 @@ jobs:
           merge-multiple: true
       - name: Add the archives to the release
         run: |
-          ls assets/*.tar.xz || { echo "::error::no Windows archive was built"; exit 1; }
+          # drop the archives whose platform is already in the release: the earlier attempts' artifacts
+          # of a re-run, which may differ from the published ones (publish.sh never replaces one)
+          for f in assets/*.tar.xz; do
+            [ -e "$f" ] || continue
+            p=${f#assets/osmesa-install-$TAG-}; p=${p%.tar.xz}
+            if bash release/published.sh "$TAG" "$p"; then rm -f "$f"; fi
+          done
+          # none left: fine if they are all in the release already
+          if ! ls assets/*.tar.xz 2>/dev/null; then
+            bash release/published.sh "$TAG" 'windows-*' || { echo "::error::no Windows archive was built"; exit 1; }
+            exit 0
+          fi
           bash release/publish.sh "$TAG" assets/*.tar.xz
 
   publish-linux:
@@ -556,7 +666,18 @@ jobs:
           merge-multiple: true
       - name: Add the archives to the release
         run: |
-          ls assets/*.tar.xz || { echo "::error::no Linux archive was built"; exit 1; }
+          # drop the archives whose platform is already in the release: the earlier attempts' artifacts
+          # of a re-run, which may differ from the published ones (publish.sh never replaces one)
+          for f in assets/*.tar.xz; do
+            [ -e "$f" ] || continue
+            p=${f#assets/osmesa-install-$TAG-}; p=${p%.tar.xz}
+            if bash release/published.sh "$TAG" "$p"; then rm -f "$f"; fi
+          done
+          # none left: fine if they are all in the release already
+          if ! ls assets/*.tar.xz 2>/dev/null; then
+            bash release/published.sh "$TAG" 'linux-*' || { echo "::error::no Linux archive was built"; exit 1; }
+            exit 0
+          fi
           bash release/publish.sh "$TAG" assets/*.tar.xz
 
   release:

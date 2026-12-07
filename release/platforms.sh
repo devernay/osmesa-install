@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # The release platforms: the archive suffix (osmesa-install-<tag>-<platform>.tar.xz) and its
-# description for the release notes, one per line. Sourced by common.sh, finalize.sh and notes.sh.
+# description for the release notes, one per line. Sourced by common.sh, finalize.sh, notes.sh and
+# published.sh.
 # A new platform also needs its job (and NAME) in .github/workflows/release.yml. Keep in step
 # with it: the archive table in README.md ("Prebuilt binaries"). The release job's ALLOW_MISSING
 # is built from this list (macos*, linux-*).
