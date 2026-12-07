@@ -864,6 +864,7 @@ echo "* applying patches..."
 #mesa-glversion-override.patch
 #osmesa-gallium-driver.patch still valid with Mesa 17.0.3 (Mesa 26.3.1: in its OSMesa frontend, patches/mesa-26.3.1/osmesa)
 #llvmpipe-pack-saturate.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: saturating packs on every architecture)
+#hidden-internals.patch only for Mesa 25.0.7 and 26.3.1 (glapi's internal globals and Gallium's debug wrappers hidden: never exported by what links OSMesa)
 #osmesa-meson.patch only for Mesa 26.3.1 (build the OSMesa frontend again, removed in Mesa 25.1, see below)
 #llvmpipe-guardband-viewport.patch only for Mesa 25.0.7 (llvmpipe: viewport clipping without the linear rasterizer, from Mesa 26.3)
 #llvmpipe-lerp-round.patch only for Mesa 25.0.7 (gallivm: round unsigned normalized lerps on every architecture, as x86's SSSE3/AVX2 paths do)
@@ -902,6 +903,7 @@ install-GL-headers.patch \
 lp_scene-safe.patch \
 mesa-glversion-override.patch \
 osmesa-gallium-driver.patch \
+hidden-internals.patch \
 redefinition-of-typedef-nirshader.patch \
 scons25.patch \
 scons-llvm-3-9-libs.patch \
@@ -1587,6 +1589,13 @@ if [ "$mangled" = 1 ]; then
         mv "$osmesaprefix/lib/libGLU.la" "$osmesaprefix/lib/libMangledGLU.la"
         sed -e s/libGLU/libMangledGLU/g -i.bak "$osmesaprefix/lib/libMangledGLU.la"
         sed -e s/-lGLU/-lMangledGLU/g -i.bak "$osmesaprefix/lib/pkgconfig/glu.pc"
+    else
+        # as for OSMesa: the shared library is installed as libGLU, also make it available as
+        # libMangledGLU (what the osdemos link)
+        for f in "$osmesaprefix/lib/"libGLU.*; do
+            case "$f" in *.la) continue;; esac
+            ln -sf "$(basename "$f")" "$osmesaprefix/lib/libMangledGLU${f#$osmesaprefix/lib/libGLU}"
+        done
     fi
 fi
 # the backups of the seds above (BSD sed needs -i with a suffix)
@@ -1645,6 +1654,10 @@ if [ "$mesonbuild" = 1 ]; then
             LIBS32="$LIBS32 -lsynchronization -lws2_32 -static"
             ;;
     esac
+fi
+if [ "$shared" = 1 ] && [ "$osname" = Linux ]; then
+    # the shared libraries are not in the loader's path: the osdemos find them through their rpath
+    LIBS32="$LIBS32 -Wl,-rpath,$osmesaprefix/lib"
 fi
 if [ "$osname" = Darwin ] || [ "$osname" = Linux ] || [ "$mesonbuild" = 1 ]; then
     # (on Windows, Mesa >= 19 is built as a static library, so the problem below doesn't happen)

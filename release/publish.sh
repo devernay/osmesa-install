@@ -39,7 +39,7 @@ fetch_uploaded() { # URL FILE: download an asset just uploaded; its URL may not 
     return 1
 }
 check=$(mktemp -d)
-trap 'rm -rf "$check"' EXIT
+trap 'rm -rf "$check" || true' EXIT
 
 # the release, created as a pre-release if it doesn't exist (404); any other error stops here
 if ! gh api "repos/$repo/releases/tags/$tag" --silent 2>"$check/err"; then

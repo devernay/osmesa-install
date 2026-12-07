@@ -15,7 +15,7 @@ set -o pipefail
 [ $# -ge 3 ] || { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 1; }
 archive=$1 cc=$2 cxx=$3; shift 3
 t=$(mktemp -d)
-trap 'rm -rf "$t"' EXIT
+trap 'rm -rf "$t" || true' EXIT
 tar xJf "$archive" -C "$t"
 name=$(basename "$archive" .tar.xz)
 a=$t/$name

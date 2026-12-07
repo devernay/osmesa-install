@@ -33,7 +33,7 @@ fetch_uploaded() { # URL FILE: download an asset just uploaded; its URL may not 
     return 1
 }
 check=$(mktemp -d)
-trap 'rm -rf "$check"' EXIT
+trap 'rm -rf "$check" || true' EXIT
 cd "$check"
 
 archives() { # the release's archives, sorted (fails if the release can't be read)

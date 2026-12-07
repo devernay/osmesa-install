@@ -115,6 +115,8 @@ The static library (`libMangledOSMesa32.a`, the default) needs more LLVM compone
 
 On Linux, a plug-in that links OSMesa statically should destroy every OSMesa context before it is unloaded, at the latest in its unload action: a context left alive keeps llvmpipe's threads in the host, idle, after the plug-in is unloaded, so a host that reloads the plug-in many times accumulates them. On macOS such a plug-in is never unloaded (dyld keeps images that have thread-local variables, and Mesa and LLVM have some).
 
+A shared library (a plug-in) that links the static libraries should export only its own entry points, with an export list: a version script with `local: *;` on Linux, `-exported_symbols_list` on macOS (as openfx's `add_ofx_plugin()` does for OFX plug-ins). Without one it exports, besides the `mgl*` and `OSMesa*` functions, the symbols of the LLVM libraries it links (tens of thousands), which can clash with another LLVM in the same process. On Windows, a DLL exports only what it marks for export (glapi's functions and globals also stay exported, which is harmless there).
+
 C++20 (VFX Reference Platform CY2027): code using OSMesa can be compiled as C++20 and linked with the default (C++17) static library. Mesa 25.0.7 itself also builds as C++20. See [PATCHES.md](PATCHES.md#c20-vfx-reference-platform-cy2027).
 
 ### Shader cache (opt-in)
