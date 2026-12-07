@@ -887,6 +887,7 @@ echo "* applying patches..."
 #st-vs-input-bases.patch only for Mesa 25.0.7 (mesa/st: vertex shader input bases recomputed after linking, from Mesa 26.3)
 #llvmpipe-frontfacing-bool.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: the face of points and lines stored as a bool, not a float, in a 1-bit field; not fixed upstream)
 #clang-cl.patch only for Mesa 25.0.7 (util, meson: builds with clang-cl, for release/windows-msvc-build.sh with MSVC_CC=clang-cl; Mesa 26.x skips the version-script check on all of Windows, the rest is not fixed upstream)
+#gallivm-apx-ppx-off.patch only for Mesa 25.0.7 (gallivm: x86 APX's PPX feature turned off with LLVM 18 or later, from Mesa 26.3.1)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -937,6 +938,7 @@ llvmpipe-scissor-planes.patch \
 st-vs-input-bases.patch \
 llvmpipe-frontfacing-bool.patch \
 clang-cl.patch \
+gallivm-apx-ppx-off.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then

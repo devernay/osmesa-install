@@ -1,0 +1,28 @@
+gallivm: turn off x86 APX's PPX feature
+
+LLVM takes its x86 CPU features from the host CPU name, and for a CPU
+with APX (Intel Diamond Rapids, known to LLVM 20 and later) that turns
+on APX's PPX (push-pop acceleration) feature, which gallivm's JIT is not
+ready for. Mesa now turns it off until it detects APX itself.
+
+Backport of Mesa 153458f265c (cherry-pick of d3c007c5dcef, MR 45994,
+Mesa 26.3.1) to 25.0.7. Backported to 25.0.7: LLVM 15 to 17 don't know
+the feature and print "'-ppx' is not a recognized feature for this
+target (ignoring feature)" whenever a JIT is created, so it is only
+passed with LLVM 18 or later. No CPU that LLVM 18 or 19 knows implies
+PPX, so with our LLVM 19.1.7 nothing changes.
+
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp b/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp
+--- a/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp
++++ b/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp
+@@ -384,6 +384,10 @@ lp_build_fill_mattrs(std::vector<std::string> &MAttrs)
+    MAttrs.push_back(util_get_cpu_caps()->has_avx512dq ? "+avx512dq"  : "-avx512dq");
+    MAttrs.push_back(util_get_cpu_caps()->has_avx512vl ? "+avx512vl"  : "-avx512vl");
+    MAttrs.push_back(util_get_cpu_caps()->has_avx512vbmi ? "+avx512vbmi"  : "-avx512vbmi");
++#if LLVM_VERSION_MAJOR >= 18
++   /* turn off APX for now */
++   MAttrs.push_back("-ppx");
++#endif
+ #endif
+ #if DETECT_ARCH_ARM || DETECT_ARCH_AARCH64
+    if (!util_get_cpu_caps()->has_neon) {
