@@ -1,6 +1,6 @@
 # Why OSMesa, and what the patches do
 
-This document explains why this script exists, and what each change it makes to Mesa is for. The patch descriptions below refer to the patch set for Mesa 18.3.6 (`patches/mesa-18.3.6/`), the newest autoconf version; older versions use the same patches, with small adaptations. Mesa 25.0.7, the default, has its own section ([6. Mesa 25.0.7, the default](#6-mesa-2507-the-default)).
+This document explains why this script exists, and what each change it makes to Mesa is for. The patch descriptions below refer to the patch set for Mesa 18.3.6 (`patches/mesa-18.3.6/`), the newest autoconf version; older versions use the same patches, with small adaptations. Mesa 25.0.7, the default, has its own section ([6. Mesa 25.0.7, the default](#6-mesa-2507-the-default)). Mesa 26.3.1, opt-in, too ([6b. Mesa 26.3.1 (opt-in)](#6b-mesa-2631-opt-in)).
 
 ## What OSMesa is for
 
@@ -181,6 +181,20 @@ The `windows-msvc-*` release archives are built with Microsoft's `cl` (x64), by 
 
 - **Exported symbols of the shared library:** on macOS, the dylib also exports all internal LLVM and Mesa symbols. The `osmesa.sym` version script is only used with GNU ld, so macOS needs an `-exported_symbols_list`. This only matters if `SHARED=1`.
 
+
+## 6b. Mesa 26.3.1 (opt-in)
+
+`OSMESA_VERSION=26.3.1` builds OSMesa on Mesa 26.3.1, although Mesa 25.1 removed it ([027ccd963b1f](https://gitlab.freedesktop.org/mesa/mesa/-/commit/027ccd963b1f8f288bef4224aedcddc1557e4f8a), "Remove osmesa"). Mesa 25.0.7 stays the default. Everything is in `patches/mesa-26.3.1/`:
+
+- **The frontend, as files:** `osmesa/` holds Mesa 25.0.7's `include/GL/osmesa.h`, `src/gallium/frontends/osmesa/` and `src/gallium/targets/osmesa/`, with `osmesa-gallium-driver.patch` folded in, adapted to 26.3.1. The script copies them into the source tree before applying the patches. Keeping them as files rather than as a patch means a Mesa update can only conflict in the small meson patch below, and the files can be compared directly with Mesa 25.0.7's. The adaptations: `pipe_frontend_screen::get_param` became the `broken_invalidate` flag ([82042c6267e](https://gitlab.freedesktop.org/mesa/mesa/-/commit/82042c6267e); OSMesa's answer was 0, so the flag stays false); Gallium's post-processing filters were removed ([6397ddd15d4](https://gitlab.freedesktop.org/mesa/mesa/-/commit/6397ddd15d4)), so `OSMesaPostprocess()` does nothing; glapi moved to `src/mesa/glapi` ([8f2532453ce](https://gitlab.freedesktop.org/mesa/mesa/-/commit/8f2532453ce)); and the library links `libglapi_bridge` (the public `gl*` entry points) and `libglapi` (the dispatch), as `targets/wgl` does, since `libglapi_static` and `with_shared_glapi` are gone. Upstream's `osmesa-symbols.txt` and `test-render.cpp` are left out: they are only used by `meson test`, which the script doesn't run.
+- **`osmesa-meson.patch`** hooks it into the build: the `osmesa` option, `osmesa_lib_name`, the install of `osmesa.h` and the two subdirectories, as in Mesa 25.0.7.
+- **`mgl-namespace.patch`** is rewritten for the new glapi: `gl.h` includes `gl_mangle.h` (generated from `gl_mangle.h.in`, as for 25.0.7) and installs it; `mapi_abi.py` names the public entry points `GLAPI_PREFIX(Foo)` again, which is `mglFoo` with `USE_MGL_NAMESPACE` (Mesa removed the macro in [168cf334e87](https://gitlab.freedesktop.org/mesa/mesa/-/commit/168cf334e87)), so that entry points missing from the headers are mangled too; and `_glapi_get_stub()` also accepts `mglFoo`, so that `OSMesaGetProcAddress()` works with both names. It touches 4 files instead of 10.
+- **`llvmpipe-pack-saturate.patch`** is the same as for 25.0.7 (Mesa 26.3 has the same code). **`llvmpipe-frontfacing-bool.patch`**: point and line setup store the face of the primitive as a bool, not as the float the draw module gives (a heap overflow on Linux aarch64 with GCC, not fixed upstream).
+- Not needed any more, because Mesa 26.3.1 has the fix: `llvmpipe-guardband-viewport.patch` ([9acc3e3aceb6](https://gitlab.freedesktop.org/mesa/mesa/-/commit/9acc3e3aceb6)), `gallivm-image-ms-bool.patch` ([c05e42eaea94](https://gitlab.freedesktop.org/mesa/mesa/-/commit/c05e42eaea94)), `mesa-resource-name-overread.patch` ([02f13375231b](https://gitlab.freedesktop.org/mesa/mesa/-/commit/02f13375231b)), and `llvmpipe-lerp-round.patch` (fixed differently in [c200b18e8764](https://gitlab.freedesktop.org/mesa/mesa/-/commit/c200b18e8764), rounding half to even, which may change some piglit results). The other backports of [section 6](#6-mesa-2507-the-default), those from later Mesa versions, are already in Mesa 26.3.1.
+
+The build needs meson 1.5.0 or later (the script checks it) and LLVM 15 or later; LLVM 19.1.7, the script's default, is the version Mesa's CI uses. Mesa 26.3.1's llvmpipe also needs LLVM's `lto` component, and `all-targets` on macOS: the script adds them to the libraries it links and lists in `osmesa.pc`.
+
+Tested so far on macOS arm64 only (Apple clang, LLVM 19.1.7 built by the script): static, mangled, llvmpipe and softpipe. The osdemos and the multithreaded test (alternating softpipe and llvmpipe) pass. `libMangledOSMesa32.a` defines no `gl*` entry points, only 1310 `mgl*` and 13 `OSMesa*`. `OSMesaGetProcAddress()` finds both `glFoo` and `mglFoo`, and a program also linked with OpenGL.framework gets `glGetString` from Apple's `libGL.dylib`. Linux, Windows (MSYS2 and MSVC) and piglit are not tested yet.
 
 ## 7. Piglit on OSMesa (release gate)
 
