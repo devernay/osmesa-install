@@ -1,0 +1,56 @@
+llvmpipe: store the face of points and lines as a bool
+
+Point and line setup (lp_setup_point.c, twice, and lp_setup_line.c)
+assigned the float in the draw module's face slot directly to
+frontfacing, a 1-bit bit-field of the rasterizer's lp_rast_shader_inputs.
+The draw module writes 0.0 or 1.0 there, but with polygon mode POINT or
+LINE combined with GL_LINE_SMOOTH, setup reads the wrong vertex slot and
+gets e.g. a window coordinate (209.99998). Converting a float that the
+bit-field can't represent is undefined behaviour. GCC (seen on AArch64)
+merges the stores to the header's bit-fields into one word store and ORs
+in the converted value unmasked, which also sets viewport_index and
+layer; layer 1 moves the colour pointer one image forward, and the
+fragment shader writes past the end of the colour buffer: a heap overflow
+(piglit polygon-mode-facing -fbo crashed in about a quarter of the runs
+on Linux aarch64, https://github.com/devernay/osmesa-install/issues/56).
+GCC on x86_64 probably makes the same stray writes, without a crash seen;
+clang masks the value to one bit. Storing value != 0.0f gives the same
+face for 0.0 and 1.0, is defined for any value, and stops the stray
+writes. The wrong face slot itself is a separate bug, not fixed here.
+
+Not fixed upstream (Mesa 26.3 has the same code); draft report in
+https://github.com/devernay/osmesa-install/issues/82
+
+diff --git a/src/gallium/drivers/llvmpipe/lp_setup_line.c b/src/gallium/drivers/llvmpipe/lp_setup_line.c
+--- a/src/gallium/drivers/llvmpipe/lp_setup_line.c
++++ b/src/gallium/drivers/llvmpipe/lp_setup_line.c
+@@ -652,7 +652,7 @@ try_setup_line(struct lp_setup_context *setup,
+ 
+    if (draw_will_inject_frontface(lp_context->draw) &&
+        setup->face_slot > 0) {
+-      line->inputs.frontfacing = v1[setup->face_slot][0];
++      line->inputs.frontfacing = v1[setup->face_slot][0] != 0.0f;
+    } else {
+       line->inputs.frontfacing = true;
+    }
+diff --git a/src/gallium/drivers/llvmpipe/lp_setup_point.c b/src/gallium/drivers/llvmpipe/lp_setup_point.c
+--- a/src/gallium/drivers/llvmpipe/lp_setup_point.c
++++ b/src/gallium/drivers/llvmpipe/lp_setup_point.c
+@@ -485,7 +485,7 @@ try_setup_point(struct lp_setup_context *setup,
+ 
+       if (draw_will_inject_frontface(lp_context->draw) &&
+           setup->face_slot > 0) {
+-         point->inputs.frontfacing = v0[setup->face_slot][0];
++         point->inputs.frontfacing = v0[setup->face_slot][0] != 0.0f;
+       } else {
+          point->inputs.frontfacing = true;
+       }
+@@ -569,7 +569,7 @@ try_setup_point(struct lp_setup_context *setup,
+ 
+       if (draw_will_inject_frontface(lp_context->draw) &&
+           setup->face_slot > 0) {
+-         point->inputs.frontfacing = v0[setup->face_slot][0];
++         point->inputs.frontfacing = v0[setup->face_slot][0] != 0.0f;
+       } else {
+          point->inputs.frontfacing = true;
+       }

@@ -822,6 +822,7 @@ echo "* applying patches..."
 #llvmpipe-snorm-blend-alpha.patch only for Mesa 25.0.7 (llvmpipe: snorm alpha blended separately when only one factor is inverse, from Mesa 26.3)
 #llvmpipe-scissor-planes.patch only for Mesa 25.0.7 (llvmpipe: scissor planes on exact pixel edges with MSAA, from Mesa 25.3)
 #st-vs-input-bases.patch only for Mesa 25.0.7 (mesa/st: vertex shader input bases recomputed after linking, from Mesa 26.3)
+#llvmpipe-frontfacing-bool.patch only for Mesa 25.0.7 (llvmpipe: the face of points and lines stored as a bool, not a float, in a 1-bit field; not fixed upstream)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -866,6 +867,7 @@ gallivm-image-format-qualifier.patch \
 llvmpipe-snorm-blend-alpha.patch \
 llvmpipe-scissor-planes.patch \
 st-vs-input-bases.patch \
+llvmpipe-frontfacing-bool.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then
