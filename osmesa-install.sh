@@ -1241,8 +1241,10 @@ elif [ "$use_meson" = 1 ]; then
     else
         osmesalib=OSMesa32
     fi
-    # no window system platforms, except windows on Windows: it also sets the Windows-specific glapi
-    # defines (_GLAPI_NO_EXPORTS, ...) needed to link Mesa's static libraries into the OSMesa DLL
+    # no window system platforms, except windows on Windows: in Mesa 25.0.7, it also sets the
+    # Windows-specific glapi defines (_GLAPI_NO_EXPORTS, ...) needed to link Mesa's static libraries
+    # into the OSMesa DLL; Mesa 26.3.1 has none of them, and builds its glapi as for its WGL target
+    # (-D_GDI32_), where the dispatch goes through _mesa_glapi_get_dispatch()
     mesonplatforms=
     case "$osname" in
         Msys*|MSYS*|MINGW*) mesonplatforms=windows;;
@@ -1265,9 +1267,12 @@ elif [ "$use_meson" = 1 ]; then
         -Dzstd=disabled \
         -Dxmlconfig=disabled \
         -Dexpat=disabled"
+    # (deprecated in Mesa 25.1, where it does nothing)
+    if version_gt "$mesaversion" 25.0.99; then mesonopts=${mesonopts/-Dshared-glapi=disabled/}; fi
     # the on-disk shader cache is compiled in but off by default: a program using OSMesa opts in at
     # run time (MESA_SHADER_CACHE_DISABLE=false, MESA_SHADER_CACHE_DIR), see the README. It needs
-    # zlib. Mesa 25.0.7 refuses the shader cache on Windows: no cache and no zlib there.
+    # zlib. Mesa (25.0.7 and 26.3.1) refuses the shader cache on Windows: no cache and no zlib
+    # there.
     if [ "$shadercache" = 1 ]; then
         mesonopts="$mesonopts -Dzlib=enabled -Dshader-cache=enabled -Dshader-cache-default=false"
     else
