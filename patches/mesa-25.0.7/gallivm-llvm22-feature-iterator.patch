@@ -1,0 +1,26 @@
+gallivm: iterate over the host CPU features with auto (LLVM 22)
+
+lp_build_fill_mattrs() walks the features returned by
+llvm::sys::getHostCPUFeatures() with an llvm::StringMapIterator<bool>,
+a type that LLVM 22 removed (it became StringMapIterBase<bool, false>),
+so that loop doesn't compile with LLVM 22. In 25.0.7 it is only compiled
+for 32-bit Arm, but gallivm-aarch64-host-features.patch also compiles it
+for AArch64, where it broke the build against LLVM 22 (e.g. MacPorts'
+llvm-22 on macOS arm64): this patch is needed for that one. The loop now
+uses auto, which works with every LLVM version.
+
+Backport of Mesa e84e9dc5827 (MR 40161, Mesa 26.2.0) to 25.0.7: the code
+is the same, only the context differs.
+
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp b/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp
+--- a/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp
++++ b/src/gallium/auxiliary/gallivm/lp_bld_misc.cpp
+@@ -338,7 +338,7 @@ lp_build_fill_mattrs(std::vector<std::string> &MAttrs)
+       llvm::sys::getHostCPUFeatures(features);
+    #endif
+ 
+-   for (llvm::StringMapIterator<bool> f = features.begin();
++   for (auto f = features.begin();
+         f != features.end();
+         ++f) {
+       MAttrs.push_back(((*f).second ? "+" : "-") + (*f).first().str());

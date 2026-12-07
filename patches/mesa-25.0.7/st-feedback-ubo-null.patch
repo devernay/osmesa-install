@@ -1,0 +1,33 @@
+mesa/st: don't dereference a missing uniform buffer in feedback draws
+
+When Mesa's draw module runs a GLSL vertex shader for GL_FEEDBACK,
+GL_SELECT or glRasterPos, st_feedback_draw_vbo() read
+binding->BufferObject->buffer for every uniform block of the program
+before checking it. A uniform block with no buffer bound
+(BufferObject NULL) made it dereference NULL: a crash. Blocks without a
+buffer are now skipped, as blocks whose buffer has no storage already
+were. The shader storage block loop below has the same unchecked read in
+25.0.7 and in Mesa main; upstream didn't change it, and neither does
+this patch.
+
+Backport of Mesa a3c06323422 (MR 36411, Mesa 25.3.0) to 25.0.7: the same
+code.
+
+diff --git a/src/mesa/state_tracker/st_draw_feedback.c b/src/mesa/state_tracker/st_draw_feedback.c
+--- a/src/mesa/state_tracker/st_draw_feedback.c
++++ b/src/mesa/state_tracker/st_draw_feedback.c
+@@ -198,11 +198,12 @@ st_feedback_draw_vbo(struct gl_context *ctx,
+       struct gl_buffer_binding *binding =
+          &st->ctx->UniformBufferBindings[prog->sh.UniformBlocks[i]->Binding];
+       struct gl_buffer_object *st_obj = binding->BufferObject;
+-      struct pipe_resource *buf = st_obj->buffer;
+ 
+-      if (!buf)
++      if (!st_obj || !st_obj->buffer)
+          continue;
+ 
++      struct pipe_resource *buf = st_obj->buffer;
++
+       unsigned offset = binding->Offset;
+       unsigned size = buf->width0 - offset;
+ 

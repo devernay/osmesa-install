@@ -810,6 +810,22 @@ echo "* applying patches..."
 #llvmpipe-lerp-round.patch only for Mesa 25.0.7 (gallivm: round unsigned normalized lerps on every architecture, as x86's SSSE3/AVX2 paths do)
 #gallivm-image-ms-bool.patch only for Mesa 25.0.7 (gallivm: a bool, not a pointer, for lp_build_image_function_type(); an error with MSVC, fixed in Mesa 25.2)
 #mesa-resource-name-overread.patch only for Mesa 25.0.7 (mesa: don't read past the name when matching a resource without its [0], from Mesa 26.3)
+#llvmpipe-atomic-shader-counters.patch only for Mesa 25.0.7 (llvmpipe: shader and setup variant counters made atomic, from Mesa 26.3)
+#mesa-texture-matrix-enabled.patch only for Mesa 25.0.7 (mesa: texture matrices that didn't change stay enabled, from Mesa 26.0)
+#mesa-memory-info-zero.patch only for Mesa 25.0.7 (mesa: GL_NVX_gpu_memory_info and GL_ATI_meminfo return 0, not garbage, for what the driver doesn't report, from Mesa 26.3)
+#gallivm-llvm22-feature-iterator.patch only for Mesa 25.0.7 (gallivm: the host CPU feature loop compiles with LLVM 22, from Mesa 26.2; needed by the next one)
+#gallivm-aarch64-host-features.patch only for Mesa 25.0.7 (gallivm: LLVM gets the host CPU features on AArch64 too, from Mesa 26.3)
+#st-draw-base-nir-cache.patch only for Mesa 25.0.7 (mesa/st: the shader cache keeps the base NIR for the draw module, from Mesa 25.3)
+#st-feedback-ubo-null.patch only for Mesa 25.0.7 (mesa/st: feedback draws skip uniform blocks without a buffer instead of crashing, from Mesa 25.3)
+#st-feedback-flat-color.patch only for Mesa 25.0.7 (mesa/st: flat-shaded feedback reports the provoking vertex's colour, from Mesa 26.2)
+#mesa-scissor-bitmap-flush.patch only for Mesa 25.0.7 (mesa: the glBitmap cache is flushed when the scissor box changes, from Mesa 26.2)
+#mesa-texstore-transfer-skips.patch only for Mesa 25.0.7 (mesa: texture uploads with pixel transfer apply the unpack skips, from Mesa 25.2)
+#mesa-clip-blit-order.patch only for Mesa 25.0.7 (mesa: glBlitFramebuffer clips the source before the destination, from Mesa 26.2)
+#gallivm-image-format-qualifier.patch only for Mesa 25.0.7 (gallivm: image texels reinterpreted with the shader's format qualifier, from Mesa 26.3)
+#llvmpipe-snorm-blend-alpha.patch only for Mesa 25.0.7 (llvmpipe: snorm alpha blended separately when only one factor is inverse, from Mesa 26.3)
+#llvmpipe-scissor-planes.patch only for Mesa 25.0.7 (llvmpipe: scissor planes on exact pixel edges with MSAA, from Mesa 25.3)
+#st-vs-input-bases.patch only for Mesa 25.0.7 (mesa/st: vertex shader input bases recomputed after linking, from Mesa 26.3)
+#llvmpipe-frontfacing-bool.patch only for Mesa 25.0.7 (llvmpipe: the face of points and lines stored as a bool, not a float, in a 1-bit field; not fixed upstream)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -842,6 +858,22 @@ llvmpipe-guardband-viewport.patch \
 llvmpipe-lerp-round.patch \
 gallivm-image-ms-bool.patch \
 mesa-resource-name-overread.patch \
+llvmpipe-atomic-shader-counters.patch \
+mesa-texture-matrix-enabled.patch \
+mesa-memory-info-zero.patch \
+gallivm-llvm22-feature-iterator.patch \
+gallivm-aarch64-host-features.patch \
+st-draw-base-nir-cache.patch \
+st-feedback-ubo-null.patch \
+st-feedback-flat-color.patch \
+mesa-scissor-bitmap-flush.patch \
+mesa-texstore-transfer-skips.patch \
+mesa-clip-blit-order.patch \
+gallivm-image-format-qualifier.patch \
+llvmpipe-snorm-blend-alpha.patch \
+llvmpipe-scissor-planes.patch \
+st-vs-input-bases.patch \
+llvmpipe-frontfacing-bool.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then

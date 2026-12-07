@@ -1,0 +1,25 @@
+mesa: apply the unpack skips when storing textures with pixel transfer
+
+When glTexImage*/glTexSubImage* convert texels with pixel-transfer
+operations (glPixelTransfer scale/bias, colour maps), texstore_rgba()
+read the source from the start of the client's buffer, ignoring
+GL_UNPACK_SKIP_PIXELS, GL_UNPACK_SKIP_ROWS and GL_UNPACK_SKIP_IMAGES: it
+uploaded the wrong texels.
+
+Backport of Mesa 1f2568ae318 (MR 35481, issue 10314, Mesa 25.2.0) to
+25.0.7: the same code.
+
+diff --git a/src/mesa/main/texstore.c b/src/mesa/main/texstore.c
+--- a/src/mesa/main/texstore.c
++++ b/src/mesa/main/texstore.c
+@@ -776,7 +776,9 @@ texstore_rgba(TEXSTORE_PARAMS)
+       }
+ 
+       /* Convert from src to RGBA float */
+-      src = (GLubyte *) srcAddr;
++      src = (GLubyte *)
++         _mesa_image_address(dims, srcPacking, srcAddr, srcWidth, srcHeight,
++                             srcFormat, srcType, 0, 0, 0);
+       dst = (GLubyte *) tempRGBA;
+       for (img = 0; img < srcDepth; img++) {
+          _mesa_format_convert(dst, RGBA32_FLOAT, 4 * srcWidth * sizeof(float),

@@ -1,0 +1,68 @@
+llvmpipe: count shaders and setup variants atomically
+
+llvmpipe numbers its fragment, compute, task and mesh shaders and its
+setup variants from process-wide static counters (fs_no++, cs_no++,
+setup_no++, ...), without a lock, although every context in every thread
+increments them when it creates a shader. Rendering from several threads,
+each with its own context, as OSMesa's users do, makes that a data race:
+undefined behaviour, reported by ThreadSanitizer. With MCJIT its visible
+effect is at most two shaders with the same number (the number names the
+LLVM module and function).
+
+Backport of Mesa ceee300aa5a (MR 38554, Mesa 26.3.0) to 25.0.7: the code
+is the same, only the context differs.
+
+diff --git a/src/gallium/drivers/llvmpipe/lp_state_cs.c b/src/gallium/drivers/llvmpipe/lp_state_cs.c
+--- a/src/gallium/drivers/llvmpipe/lp_state_cs.c
++++ b/src/gallium/drivers/llvmpipe/lp_state_cs.c
+@@ -938,7 +938,7 @@ llvmpipe_create_compute_state(struct pipe_context *pipe,
+    if (!shader)
+       return NULL;
+ 
+-   shader->no = cs_no++;
++   shader->no = p_atomic_fetch_add(&cs_no, 1);
+ 
+    shader->base.type = PIPE_SHADER_IR_NIR;
+ 
+@@ -1879,7 +1879,7 @@ llvmpipe_create_ts_state(struct pipe_context *pipe,
+ 
+    llvmpipe_register_shader(pipe, templ);
+ 
+-   shader->no = task_no++;
++   shader->no = p_atomic_fetch_add(&task_no, 1);
+    shader->base.type = templ->type;
+ 
+    shader->base.ir.nir = templ->ir.nir;
+@@ -1950,7 +1950,7 @@ llvmpipe_create_ms_state(struct pipe_context *pipe,
+ 
+    llvmpipe_register_shader(pipe, templ);
+ 
+-   shader->no = mesh_no++;
++   shader->no = p_atomic_fetch_add(&mesh_no, 1);
+    shader->base.type = templ->type;
+ 
+    shader->base.ir.nir = templ->ir.nir;
+diff --git a/src/gallium/drivers/llvmpipe/lp_state_fs.c b/src/gallium/drivers/llvmpipe/lp_state_fs.c
+--- a/src/gallium/drivers/llvmpipe/lp_state_fs.c
++++ b/src/gallium/drivers/llvmpipe/lp_state_fs.c
+@@ -4017,7 +4017,7 @@ llvmpipe_create_fs_state(struct pipe_context *pipe,
+       return NULL;
+ 
+    pipe_reference_init(&shader->reference, 1);
+-   shader->no = fs_no++;
++   shader->no = p_atomic_fetch_add(&fs_no, 1);
+    list_inithead(&shader->variants.list);
+ 
+    shader->base.type = PIPE_SHADER_IR_NIR;
+diff --git a/src/gallium/drivers/llvmpipe/lp_state_setup.c b/src/gallium/drivers/llvmpipe/lp_state_setup.c
+--- a/src/gallium/drivers/llvmpipe/lp_state_setup.c
++++ b/src/gallium/drivers/llvmpipe/lp_state_setup.c
+@@ -645,7 +645,7 @@ generate_setup_variant(struct lp_setup_variant_key *key,
+    if (!variant)
+       goto fail;
+ 
+-   variant->no = setup_no++;
++   variant->no = p_atomic_fetch_add(&setup_no, 1);
+ 
+    char func_name[64];
+    snprintf(func_name, sizeof(func_name), "setup_variant_%u",

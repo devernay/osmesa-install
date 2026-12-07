@@ -1,0 +1,127 @@
+llvmpipe: make the scissor planes cover whole pixels
+
+With multisampling, llvmpipe's scissor planes (the intersection of
+framebuffer, viewport and scissor) were up to half a pixel too wide at
+their left and bottom edges, so samples outside the scissor box were
+drawn (piglit's clip-and-scissor-blit msaa/upsample tests, which Mesa's
+CI expectations list as failures). The planes are now exactly on the
+pixel edges, inclusive at x0/y0 and exclusive at x1/y1. Without
+multisampling, pixels are only sampled at their centres and nothing
+changes.
+
+Backport of Mesa 92550b106c70 (MR 37181, Mesa 25.3.0) to 25.0.7, without
+its CI expectation changes: the same code.
+
+diff --git a/src/gallium/drivers/llvmpipe/lp_setup.c b/src/gallium/drivers/llvmpipe/lp_setup.c
+--- a/src/gallium/drivers/llvmpipe/lp_setup.c
++++ b/src/gallium/drivers/llvmpipe/lp_setup.c
+@@ -1540,7 +1540,7 @@ lp_setup_flush_and_restart(struct lp_setup_context *setup)
+ void
+ lp_setup_add_scissor_planes(const struct u_rect *scissor,
+                             struct lp_rast_plane *plane_s,
+-                            bool s_planes[4], bool multisample)
++                            bool s_planes[4])
+ {
+    /*
+     * When rasterizing scissored tris, use the intersection of the
+@@ -1562,43 +1562,53 @@ lp_setup_add_scissor_planes(const struct u_rect *scissor,
+     * (Or only store the c value together with a bit indicating which
+     * scissor edge this is, so rasterization would treat them differently
+     * (easier to evaluate) to ordinary planes.)
++    *
++    * Note it's important the planes are defined precisely.
++    * For msaa, need to cover exactly 1 pixel, and even without msaa, the
++    * scissor boundaries are actually at exact pixel locations (since there's
++    * no half center offset used in rasterization itself, although could
++    * shift scissor planes in this case instead).
+     */
+-   int adj = multisample ? 127 : 0;
+    if (s_planes[0]) {
+-      int x0 = scissor->x0 - 1;
++      int x0 = scissor->x0;
+       plane_s->dcdx = ~0U << 8;
+       plane_s->dcdy = 0;
+       plane_s->c = x0 << 8;
+-      plane_s->c += adj;
+       plane_s->c = -plane_s->c; /* flip sign */
++      /*
++       * we need x0 to be exactly on plane edge, adjust by 1 since
++       * this is an inclusive edge.
++       */
++      plane_s->c += 1;
+       plane_s->eo = 1 << 8;
+       plane_s++;
+    }
+    if (s_planes[1]) {
+-      int x1 = scissor->x1;
++      int x1 = scissor->x1 + 1;
+       plane_s->dcdx = 1 << 8;
+       plane_s->dcdy = 0;
+       plane_s->c = x1 << 8;
+-      plane_s->c += 127 + adj;
++      /*
++       * no c adjustment, this edge should be exclusive.
++       */
+       plane_s->eo = 0 << 8;
+       plane_s++;
+    }
+    if (s_planes[2]) {
+-      int y0 = scissor->y0 - 1;
++      int y0 = scissor->y0;
+       plane_s->dcdx = 0;
+       plane_s->dcdy = 1 << 8;
+       plane_s->c = y0 << 8;
+-      plane_s->c += adj;
+       plane_s->c = -plane_s->c; /* flip sign */
++      plane_s->c += 1;
+       plane_s->eo = 1 << 8;
+       plane_s++;
+    }
+    if (s_planes[3]) {
+-      int y1 = scissor->y1;
++      int y1 = scissor->y1 + 1;
+       plane_s->dcdx = 0;
+       plane_s->dcdy = ~0U << 8;
+       plane_s->c = y1 << 8;
+-      plane_s->c += 127 + adj;
+       plane_s->eo = 0;
+       plane_s++;
+    }
+diff --git a/src/gallium/drivers/llvmpipe/lp_setup_context.h b/src/gallium/drivers/llvmpipe/lp_setup_context.h
+--- a/src/gallium/drivers/llvmpipe/lp_setup_context.h
++++ b/src/gallium/drivers/llvmpipe/lp_setup_context.h
+@@ -215,7 +215,7 @@ scissor_planes_needed(bool scis_planes[4], const struct u_rect *bbox,
+ void
+ lp_setup_add_scissor_planes(const struct u_rect *scissor,
+                             struct lp_rast_plane *plane_s,
+-                            bool s_planes[4], bool multisample);
++                            bool s_planes[4]);
+ 
+ void
+ lp_setup_choose_triangle(struct lp_setup_context *setup);
+diff --git a/src/gallium/drivers/llvmpipe/lp_setup_line.c b/src/gallium/drivers/llvmpipe/lp_setup_line.c
+--- a/src/gallium/drivers/llvmpipe/lp_setup_line.c
++++ b/src/gallium/drivers/llvmpipe/lp_setup_line.c
+@@ -714,8 +714,7 @@ try_setup_line(struct lp_setup_context *setup,
+    }
+ 
+    if (nr_planes > 4) {
+-      lp_setup_add_scissor_planes(scissor, &plane[4], s_planes,
+-                                  setup->multisample);
++      lp_setup_add_scissor_planes(scissor, &plane[4], s_planes);
+    }
+ 
+    return lp_setup_bin_triangle(setup, line, use_32bits, false,
+diff --git a/src/gallium/drivers/llvmpipe/lp_setup_tri.c b/src/gallium/drivers/llvmpipe/lp_setup_tri.c
+--- a/src/gallium/drivers/llvmpipe/lp_setup_tri.c
++++ b/src/gallium/drivers/llvmpipe/lp_setup_tri.c
+@@ -740,8 +740,7 @@ do_triangle_ccw(struct lp_setup_context *setup,
+    }
+ 
+    if (nr_planes > 3) {
+-      lp_setup_add_scissor_planes(scissor, &plane[3],
+-                                  s_planes, setup->multisample);
++      lp_setup_add_scissor_planes(scissor, &plane[3], s_planes);
+    }
+ 
+    return lp_setup_bin_triangle(setup, tri, use_32bits,

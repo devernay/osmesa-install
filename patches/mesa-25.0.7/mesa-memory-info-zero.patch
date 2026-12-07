@@ -1,0 +1,24 @@
+mesa: zero pipe_memory_info before querying it
+
+llvmpipe and softpipe don't set the device memory fields of
+pipe_memory_info, so the GL_NVX_gpu_memory_info and GL_ATI_meminfo
+queries (e.g. GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX) returned
+uninitialised stack memory, which programs that size their caches from
+them may take for gigabytes of video memory. They now return 0 for what
+the driver doesn't report.
+
+Backport of Mesa e2ab6687d5ad (MR 45556; Mesa 26.3.0 as eb4276d091f) to
+25.0.7, without its .pick_status.json change: the same code.
+
+diff --git a/src/mesa/main/get.c b/src/mesa/main/get.c
+--- a/src/mesa/main/get.c
++++ b/src/mesa/main/get.c
+@@ -1272,7 +1272,7 @@ find_custom_value(struct gl_context *ctx, const struct value_desc *d, union valu
+    case GL_GPU_MEMORY_INFO_EVICTION_COUNT_NVX:
+    case GL_GPU_MEMORY_INFO_EVICTED_MEMORY_NVX:
+       {
+-         struct pipe_memory_info info;
++         struct pipe_memory_info info = {0};
+          struct pipe_screen *screen = ctx->pipe->screen;
+ 
+          assert(screen->query_memory_info);

@@ -1,0 +1,89 @@
+llvmpipe: blend snorm alpha separately when only one factor is inverse
+
+llvmpipe blends RGB and alpha together in one vector when they use the
+same blend function. With an snorm colour buffer, the inverse factors
+(ONE_MINUS_*, range [0,2]) are unpacked as unsigned and the others as
+signed, so when only the RGB or only the alpha factor was an inverse one,
+the alpha (or RGB) lanes were unpacked with the wrong signedness and
+blended wrong. Alpha now goes through the separate pass that is already
+used when the two blend functions differ.
+
+Backport of Mesa c26c6876337 (MR 44123, Mesa 26.3.0) to 25.0.7: the same
+code. It composes with llvmpipe-pack-saturate.patch: that one changes how
+lp_build_pack2() packs the blended values, this one which values are
+blended together.
+
+diff --git a/src/gallium/drivers/llvmpipe/lp_bld_blend.c b/src/gallium/drivers/llvmpipe/lp_bld_blend.c
+--- a/src/gallium/drivers/llvmpipe/lp_bld_blend.c
++++ b/src/gallium/drivers/llvmpipe/lp_bld_blend.c
+@@ -101,6 +101,28 @@ is_inverse_factor(unsigned factor)
+ }
+ 
+ 
++/**
++ * For AoS blending of a combined RGBA vector, whether the alpha channel
++ * needs to be blended as a separate pass instead of together with rgb.
++ *
++ * Inverse snorm blend factors are unpacked as unsigned (see lp_build_blend
++ * below), so mixing an inverse alpha factor with a non-inverse rgb factor
++ * (or vice versa) in the same vector would unpack some lanes with the
++ * wrong signedness.
++ */
++bool
++lp_build_blend_snorm_needs_alpha_split(struct lp_type type,
++                                       unsigned rgb_src_factor,
++                                       unsigned rgb_dst_factor,
++                                       unsigned alpha_src_factor,
++                                       unsigned alpha_dst_factor)
++{
++   return type.norm && type.sign &&
++          (is_inverse_factor(rgb_src_factor) != is_inverse_factor(alpha_src_factor) ||
++           is_inverse_factor(rgb_dst_factor) != is_inverse_factor(alpha_dst_factor));
++}
++
++
+ /**
+  * Calculates the (expanded to wider type) multiplication
+  * of 2 normalized numbers.
+diff --git a/src/gallium/drivers/llvmpipe/lp_bld_blend.h b/src/gallium/drivers/llvmpipe/lp_bld_blend.h
+--- a/src/gallium/drivers/llvmpipe/lp_bld_blend.h
++++ b/src/gallium/drivers/llvmpipe/lp_bld_blend.h
+@@ -41,6 +41,13 @@ struct lp_build_context;
+ struct lp_build_mask_context;
+ 
+ 
++bool
++lp_build_blend_snorm_needs_alpha_split(struct lp_type type,
++                                       unsigned rgb_src_factor,
++                                       unsigned rgb_dst_factor,
++                                       unsigned alpha_src_factor,
++                                       unsigned alpha_dst_factor);
++
+ LLVMValueRef
+ lp_build_blend(struct lp_build_context *bld,
+                enum pipe_blend_func func,
+diff --git a/src/gallium/drivers/llvmpipe/lp_bld_blend_aos.c b/src/gallium/drivers/llvmpipe/lp_bld_blend_aos.c
+--- a/src/gallium/drivers/llvmpipe/lp_bld_blend_aos.c
++++ b/src/gallium/drivers/llvmpipe/lp_bld_blend_aos.c
+@@ -397,8 +397,19 @@ lp_build_blend_aos(struct gallivm_state *gallivm,
+                               rgb_alpha_same,
+                               false);
+ 
+-      if (state->rgb_func != state->alpha_func && nr_channels > 1 &&
+-          alpha_swizzle != PIPE_SWIZZLE_NONE) {
++      /*
++       * Compute the alpha channel as a separate pass whenever snorm
++       * blending needs it, same as when the blend funcs themselves differ.
++       */
++      bool snorm_alpha_mismatch =
++         lp_build_blend_snorm_needs_alpha_split(bld.base.type,
++                                                state->rgb_src_factor,
++                                                state->rgb_dst_factor,
++                                                state->alpha_src_factor,
++                                                state->alpha_dst_factor);
++
++      if ((state->rgb_func != state->alpha_func || snorm_alpha_mismatch) &&
++          nr_channels > 1 && alpha_swizzle != PIPE_SWIZZLE_NONE) {
+          LLVMValueRef alpha;
+ 
+          alpha = lp_build_blend(&bld.base,
