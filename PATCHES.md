@@ -165,7 +165,7 @@ Mesa 25.0.7 builds with meson, with MinGW gcc (MINGW64, UCRT64) or clang (CLANGA
 - **LLVM host on Windows on ARM:** with the "MSYS Makefiles" generator, LLVM's host triple comes from `config.guess`, run by MSYS2's shell, which is x86_64 (emulated) on ARM64. LLVM then only has the X86 target, and llvmpipe JIT-compiles x86 code and crashes. The script passes `-DLLVM_HOST_TRIPLE=aarch64-w64-windows-gnu` when `MSYSTEM_CARCH` is `aarch64`.
 - **GLU and C++17:** GLU's C++ uses `register`, an error in C++17, recent clang's default. The script adds `-Wno-register` where the compiler accepts it.
 
-Paths given to native Windows programs (meson, ar, and `osmesa.pc`, whose output goes to the native compiler) are converted with `cygpath -m`. The OSMesa library's link inputs are read with `ninja -t query`, because on Windows the link command uses a response file. build.yml uses MSYS2's static LLVM (UCRT64, `LLVM_PREFIX=$MSYSTEM_PREFIX`); the release archives use LLVM 19.1.7 built by the script (UCRT64 and CLANGARM64).
+Paths given to native Windows programs (meson, ar, and `osmesa.pc`, whose output goes to the native compiler) are converted with `cygpath -m`. The OSMesa library's link inputs are read with `ninja -t query`, because on Windows the link command uses a response file. CI and the release archives use LLVM 19.1.7 built by the script (UCRT64 and CLANGARM64; build.yml restores release.yml's cached UCRT64 LLVM). MSYS2's static LLVM (`LLVM_PREFIX=$MSYSTEM_PREFIX`) also builds, but nothing tests it: its `llvm-config --system-libs` ends in `-lzstd.dll`, so the programs depend on MSYS2's `libzstd.dll`.
 
 ### Windows (MSVC)
 
