@@ -36,8 +36,19 @@ case "$msvccrt" in
     *) echo "Error: MSVC_CRT must be md or mt" >&2; exit 1;;
 esac
 
-# the LLVM components used by Mesa's llvmpipe (see llvm_modules in Mesa's meson.build)
+# the Mesa version: osmesa-install.sh writes it in its osmesa.pc; Mesa's own osmesa.pc (MSVC builds)
+# has the OSMesa API version (8.0.0) instead, so release/windows-msvc-build.sh gives MESA_VERSION
+mesaversion=${MESA_VERSION:-$(sed -n 's/^Version: //p' "$osmesaprefix/lib/pkgconfig/osmesa.pc")}
+
+# the LLVM components used by Mesa's llvmpipe (see llvm_modules in Mesa's meson.build, and
+# osmesa-install.sh): Mesa 26.3.1 adds lto, and all-targets on macOS
 llvmcomponents="bitwriter engine mcdisassembler mcjit core executionengine scalaropts transformutils instcombine coroutines native passes"
+case "$mesaversion" in
+    25.[1-9]*|2[6-9].*|[3-9][0-9].*)
+        llvmcomponents="$llvmcomponents lto"
+        if [ "$(uname)" = Darwin ]; then llvmcomponents="$llvmcomponents all-targets"; fi
+        ;;
+esac
 llvmconfig="$llvmprefix/bin/llvm-config"
 [ -x "$llvmconfig" ] || llvmconfig="$llvmprefix/bin/llvm-config.exe"
 
@@ -94,10 +105,6 @@ libs=$(echo $libs) # normalize spaces
 # link flags, to use as: -I<dir>/osmesa/include ... -L<dir>/osmesa/lib -L<dir>/llvm/lib $(cat <dir>/link-flags.txt)
 # (MSVC: cl ... /link /LIBPATH:<dir>/osmesa/lib /LIBPATH:<dir>/llvm/lib $(cat <dir>/link-flags.txt))
 echo "$libs" > "$d/link-flags.txt"
-
-# the Mesa version: osmesa-install.sh writes it in its osmesa.pc; Mesa's own osmesa.pc (MSVC builds)
-# has the OSMesa API version (8.0.0) instead, so release/windows-msvc-build.sh gives MESA_VERSION
-mesaversion=${MESA_VERSION:-$(sed -n 's/^Version: //p' "$osmesaprefix/lib/pkgconfig/osmesa.pc")}
 
 # pkg-config file (pkg-config --static --libs osmesa): relocatable, and prefix= can also be rewritten
 # to the unpacked osmesa directory; the LLVM libraries are in ../llvm/lib. Not for MSVC, where
