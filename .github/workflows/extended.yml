@@ -6,6 +6,9 @@ name: extended
 # nowhere. They run weekly (Saturday 03:17 UTC, like the plug-ins), and on demand. They always
 # build: they use rolling runner images, MacPorts, MSYS2, dnf and pip, so an unchanged commit can
 # still break.
+# Mesa main (OSMESA_VERSION=main, Linux x86_64 only) is a snapshot of Mesa's main branch with the
+# patches of 26.3.1: it is expected to break as Mesa moves on, and shows what the next release
+# needs. Its job is continue-on-error: a failure of its build or tests doesn't fail the run.
 
 on:
   schedule:
@@ -106,9 +109,9 @@ jobs:
       - name: Check the installed libraries and test programs
         run: bash release/check-install.sh "$HOME/osmesa" build arm64
 
-  # Mesa 26.3.1 (opt-in): as release.yml's Linux jobs, without publishing (no piglit gate yet)
+  # Mesa 26.3.1 (opt-in) and main: as release.yml's Linux jobs, without publishing (no piglit gate yet)
   linux-mesa26:
-    name: Linux ${{ matrix.arch }} (Rocky 9, gcc-toolset-14), Mesa 26.3.1
+    name: Linux ${{ matrix.arch }} (Rocky 9, gcc-toolset-14), Mesa ${{ matrix.mesa }}
     runs-on: ${{ matrix.runner }}
     container: rockylinux:9
     # about 15 min with release.yml's cached LLVM, 60 min when LLVM is built
@@ -117,12 +120,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {arch: x86_64, runner: ubuntu-24.04}
-          - {arch: aarch64, runner: ubuntu-24.04-arm}
+          - {mesa: 26.3.1, arch: x86_64, runner: ubuntu-24.04}
+          - {mesa: 26.3.1, arch: aarch64, runner: ubuntu-24.04-arm}
+          - {mesa: main, arch: x86_64, runner: ubuntu-24.04}
+    continue-on-error: ${{ matrix.mesa == 'main' }}
     env:
-      CI_MESA_VERSION: 26.3.1
+      CI_MESA_VERSION: ${{ matrix.mesa }}
       CI_LLVM_VERSION: 19.1.7
-      NAME: osmesa-install-osmesa-mesa-26.3.1-llvm-19.1.7-linux-${{ matrix.arch }}
+      NAME: osmesa-install-osmesa-mesa-${{ matrix.mesa }}-llvm-19.1.7-linux-${{ matrix.arch }}
     steps:
       - name: Install git (for actions/checkout)
         run: dnf install -y git
@@ -145,6 +150,11 @@ jobs:
         run: bash release/linux-build.sh test-cmake "$NAME"
       - name: Test the archive with pkg-config
         run: bash release/linux-build.sh test-pkgconfig "$NAME"
+      - name: The Mesa commit built
+        if: always() && matrix.mesa == 'main'
+        run: |
+          c=$(gzip -dc build/mesa-main.tar.gz | git get-tar-commit-id || true)
+          echo "Mesa main $(cat build/mesa-main/VERSION || true): https://gitlab.freedesktop.org/mesa/mesa/-/commit/${c:-unknown}" >> "$GITHUB_STEP_SUMMARY"
 
   # Mesa 26.3.1 (opt-in): as release.yml's MSYS2 UCRT64 job, without publishing
   windows-mesa26:

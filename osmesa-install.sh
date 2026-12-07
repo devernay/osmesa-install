@@ -13,7 +13,8 @@
 # - OSMESA_VERSION: Mesa version (25.0.7, the last Mesa with OSMesa, by default: built with meson, it
 #   needs meson, ninja and a python3 (PYTHON) with the mako, yaml and packaging modules; 18.3.6 for the
 #   autoconf build, and the default on macOS before 10.12, where Mesa 25 was never tested; 26.3.1, opt-in:
-#   Mesa 25.1 removed OSMesa, which is put back from patches/mesa-26.3.1, and it needs meson 1.5.0 or later)
+#   Mesa 25.1 removed OSMesa, which is put back from patches/mesa-26.3.1, and it needs meson 1.5.0 or later;
+#   main, unsupported, for tracking: a snapshot of Mesa's main branch, with the patches of 26.3.1)
 # - SILENT_LOG: redirect output and error to log file (0/1, 0 by default)
 # - BUILD_OSMESA: build and install OSMesa (0/1, 1 by default)
 # - BUILD_GLU: build and install GLU (0/1, 1 by default)
@@ -35,6 +36,15 @@ if [ "$(uname)" = Darwin ] && [ "$(uname -r | awk -F . '{print $1}')" -lt 16 ]; 
     defaultmesaversion=18.3.6
 fi
 mesaversion="${OSMESA_VERSION:-$defaultmesaversion}"
+# OSMESA_VERSION=main: Mesa's main branch (unsupported, it shows what the next release needs), built
+# with the patches and the OSMesa frontend of the newest release in patches/ (mesamainbase), except
+# the files that patches/mesa-main has, which replace theirs. version_gt counts main as newer than
+# every release, and mesamajor is the major version for the numeric tests.
+mesamainbase=26.3.1
+mesamajor=${mesaversion%%.*}
+if [ "$mesaversion" = main ]; then
+    mesamajor=9999
+fi
 # mesa-demos version
 demoversion=8.4.0
 # glu version
@@ -63,7 +73,7 @@ llvmprefix="${LLVM_PREFIX:-/opt/llvm}"
 # do we want to build the proper LLVM static libraries too? or are they already installed ?
 buildllvm="${LLVM_BUILD:-auto}"
 # Mesa 19 and later (meson build) need LLVM 15 or later, Mesa 18 and earlier need LLVM 14 or earlier
-if [ "${mesaversion%%.*}" -ge 19 ]; then
+if [ "$mesamajor" -ge 19 ]; then
     # LLVM 19 is the version used by Mesa 25.0's CI (LLVM 15.0.7 to 23.1.4 were tested here)
     llvmversion="${LLVM_VERSION:-19.1.7}"
 else
@@ -71,7 +81,7 @@ else
 fi
 # Mesa versions where OSMesa is built with meson
 mesonbuild=0
-if [ "${mesaversion%%.*}" -ge 19 ]; then
+if [ "$mesamajor" -ge 19 ]; then
     mesonbuild=1
 fi
 # redirect output and error to log file; exit script on error.
@@ -206,11 +216,11 @@ if [ "$osname" = Darwin ] && [ "$osver" -ge 16 ] && [ -z "${SDKROOT:-}" ]; then
     fi
 fi
 
-if [ "${mesaversion%%.*}" -ge 21 ] && [ "$osmesadriver" = 1 ]; then
+if [ "$mesamajor" -ge 21 ] && [ "$osmesadriver" = 1 ]; then
     echo "Error: the classic osmesa (swrast) driver was removed in Mesa 21.0, use OSMESA_DRIVER=2 (softpipe) or 3 (llvmpipe)"
     exit 1
 fi
-if [ "${mesaversion%%.*}" -ge 22 ] && [ "$osmesadriver" = 4 ]; then
+if [ "$mesamajor" -ge 22 ] && [ "$osmesadriver" = 4 ]; then
     # the swr driver was removed in Mesa 22.0, use llvmpipe (which also includes softpipe)
     osmesadriver=3
 fi
@@ -295,6 +305,9 @@ if [ "$osname" = Darwin ] && [ "$osver" -le 10 ]; then
     sort=gsort
 fi
 function version_gt() {
+    # Mesa's main branch (OSMESA_VERSION=main) is newer than every release
+    if [ "$2" = main ]; then return 1; fi
+    if [ "$1" = main ]; then return 0; fi
     test "$(printf '%s\n' "$@" | $sort -V | head -n 1)" != "$1";
 }
 
@@ -784,7 +797,14 @@ osmesastart=$SECONDS
 
 archsuffix=xz
 xzcat=xzcat
-if [ ! -f "mesa-${mesaversion}.tar.${archsuffix}" ]; then
+if [ "$mesaversion" = main ]; then
+    # a new snapshot at every run (GitLab's archive of the branch, whose pax header has the commit)
+    archsuffix=gz
+    xzcat="gzip -dc"
+    echo "* downloading Mesa main..."
+    rm -f "mesa-main.tar.gz"
+    curl $curlopts --retry 3 -o "mesa-main.tar.gz" "https://gitlab.freedesktop.org/mesa/mesa/-/archive/main/mesa-main.tar.gz"
+elif [ ! -f "mesa-${mesaversion}.tar.${archsuffix}" ]; then
     echo "* downloading Mesa ${mesaversion}..."
     # ftp.freedesktop.org refuses connections (as of 2026): try archive.mesa3d.org (HTTPS) first,
     # where releases are at the root (23.x and later), in older-versions/X.x/ (14.x to 22.x),
@@ -806,6 +826,17 @@ if [ ! -f "mesa-${mesaversion}.tar.${archsuffix}" ]; then
     || curl $curlopts -O "ftp://ftp.freedesktop.org/pub/mesa/older-versions/${mesaversion/.*/.x}/${mesaversion}/mesa-${mesaversion}.tar.${archsuffix}"    
 fi
 $xzcat "mesa-${mesaversion}.tar.${archsuffix}" | tar xf -
+# the version in Mesa's osmesa.pc: for main, Mesa's VERSION file (e.g. 27.0.0-devel)
+mesapcversion=$mesaversion
+if [ "$mesaversion" = main ]; then
+    mesapcversion=$(cat mesa-main/VERSION)
+    mesamaincommit=unknown
+    if [ -n "$(type -P git)" ]; then
+        mesamaincommit=$(gzip -dc mesa-main.tar.gz | git get-tar-commit-id || true)
+    fi
+    mesamaincommit=${mesamaincommit:-unknown}
+    echo "* Mesa main: commit $mesamaincommit, version $mesapcversion, with the patches of Mesa $mesamainbase (and patches/mesa-main)"
+fi
 
 # apply patches from MacPorts
 
@@ -942,14 +973,39 @@ if [ "$osname" = Darwin ]; then
     fi
 fi
 
-if [ -d "$srcdir/patches/mesa-$mesaversion/osmesa" ]; then
-    echo "* adding the OSMesa frontend from patches/mesa-$mesaversion/osmesa"
-    cp -R "$srcdir/patches/mesa-$mesaversion/osmesa/." "mesa-${mesaversion}/"
+# the directories in patches/ with this Mesa's patches, in order of precedence (mesapatchdirs), and
+# with its OSMesa frontend, copied in this order (osmesadirs): for main, those of Mesa $mesamainbase,
+# and patches/mesa-main for the files that differ
+mesapatchdirs="mesa-$mesaversion"
+osmesadirs="mesa-$mesaversion"
+if [ "$mesaversion" = main ]; then
+    mesapatchdirs="mesa-main mesa-$mesamainbase"
+    osmesadirs="mesa-$mesamainbase mesa-main"
 fi
+# mesa_patch_file NAME: print the path of patch file NAME for this Mesa, or return 1 if it has none
+function mesa_patch_file() {
+    local d
+    for d in $mesapatchdirs; do
+        if [ -f "$srcdir/patches/$d/$1" ]; then
+            echo "$srcdir/patches/$d/$1"
+            return 0
+        fi
+    done
+    return 1
+}
+for d in $osmesadirs; do
+    if [ -d "$srcdir/patches/$d/osmesa" ]; then
+        echo "* adding the OSMesa frontend from patches/$d/osmesa"
+        cp -R "$srcdir/patches/$d/osmesa/." "mesa-${mesaversion}/"
+    fi
+done
 for i in $PATCHES; do
-    if [ -f "$srcdir/patches/mesa-$mesaversion/$i" ]; then
-        echo "* applying patch $i"
-        patch -p1 -d "mesa-${mesaversion}" < "$srcdir/patches/mesa-$mesaversion/$i"
+    if p=$(mesa_patch_file "$i"); then
+        echo "* applying patch ${p#$srcdir/patches/}"
+        if ! patch -p1 -d "mesa-${mesaversion}" < "$p"; then
+            echo "Error: patches/${p#$srcdir/patches/} does not apply to Mesa $mesaversion${mesamaincommit:+ (commit $mesamaincommit)}"
+            exit 1
+        fi
     fi
 done
 
@@ -968,12 +1024,12 @@ done
 (cd include/GL; sh ./gl_mangle.h > gl_mangle.h.new && mv gl_mangle.h.new gl_mangle.h)
 elif [ "$mangled" = 1 ]; then
     # Mesa >= 19.2.2 doesn't have gl_mangle.h anymore: generate it from the GL and GLES headers
-    if [ ! -f "$srcdir/patches/mesa-$mesaversion/gl_mangle.h.in" ]; then
-        echo "Error: mangled GL is not supported with Mesa $mesaversion (missing patches/mesa-$mesaversion/gl_mangle.h.in)"
+    if ! glmanglein=$(mesa_patch_file gl_mangle.h.in); then
+        echo "Error: mangled GL is not supported with Mesa $mesaversion (no gl_mangle.h.in in patches/{$(echo $mesapatchdirs | tr ' ' ,)})"
         exit 1
     fi
     echo "* generating gl_mangle.h..."
-    (cd include/GL; sh "$srcdir/patches/mesa-$mesaversion/gl_mangle.h.in" > gl_mangle.h)
+    (cd include/GL; sh "$glmanglein" > gl_mangle.h)
     case "$osname" in
         Msys*|MSYS*|MINGW*)
             # the DLLs export the GL functions by name: export the mangled names
@@ -1070,7 +1126,7 @@ includedir=\${prefix}/include
 Name: osmesa
 Description: Mesa Off-screen Rendering library
 Requires:
-Version: $mesaversion
+Version: $mesapcversion
 Libs: -L\${libdir} -lMangledOSMesa32
 Cflags: -I\${includedir}
 EOF
@@ -1429,7 +1485,7 @@ includedir=\${prefix}/include
 
 Name: osmesa
 Description: Mesa Off-screen Rendering Library (static)
-Version: $mesaversion
+Version: $mesapcversion
 Libs: -L\${libdir} -l$osmesalib
 Libs.private: $(echo $osmesalibsprivate)
 Cflags: -I\${includedir}
