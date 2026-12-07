@@ -8,7 +8,9 @@ name: build
 # - macOS arm64 runners are scarce: macOS starts only once Linux and Windows have passed, and merging
 #   only requires Linux and Windows. macOS (and Mesa 18.3.6) are also built by extended.yml, weekly
 #   and on demand.
-# - Caches: the LLVM built by the script (Linux, macOS), MacPorts (macOS), MSYS2 packages (Windows).
+# - Caches: the LLVM built by the script (Linux, macOS), MacPorts (macOS), MSYS2 packages (Windows);
+#   Windows only restores release.yml's LLVM (saved on master, which pull requests can restore; if
+#   it is missing, dispatch release.yml on master to recreate it).
 
 on:
   push:
@@ -31,6 +33,8 @@ env:
   # (CI_* names: the script itself reads LLVM_VERSION, OSMESA_VERSION, ... from the environment)
   # Bump when the LLVM build in osmesa-install.sh changes (cmake flags, ...), to rebuild the cached LLVMs.
   CI_LLVM_CACHE_VERSION: v1
+  # Windows restores release.yml's LLVM cache: its CI_LLVM_CACHE_VERSION
+  CI_RELEASE_LLVM_CACHE_VERSION: v2
   CI_MESA_VERSION: 25.0.7
   CI_LLVM_VERSION: 19.1.7
 
@@ -84,24 +88,39 @@ jobs:
               PYTHON=/usr/bin/python3 MKJOBS=$(nproc) \
               bash ../osmesa-install.sh
 
-      # mangling and zlib (release/check-install.sh)
-      - name: Check the installed libraries
-        run: bash release/check-install.sh "$HOME/osmesa" build
+      # mangling, zlib, x86_64, and the test programs only need the C and C++ runtimes and zlib
+      # (release/check-install.sh)
+      - name: Check the installed libraries and test programs
+        run: bash release/check-install.sh "$HOME/osmesa" build x86_64
 
   windows:
     name: Windows (MSYS2 UCRT64), Mesa 25.0.7
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: windows-2025
-    # about 8 min
-    timeout-minutes: 60
+    # about 8 min with release.yml's cached LLVM; building LLVM takes 1.5-2 h
+    timeout-minutes: 240
     defaults:
       run:
         shell: msys2 {0}
     steps:
+      - name: No CRLF in the checkout (scripts, patches)
+        shell: bash # before MSYS2 is set up
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
 
-      # LLVM: MSYS2's static LLVM libraries (building LLVM on Windows takes hours).
-      # Mesa 18.3.6 is built with SCons and Python 2, which MSYS2 no longer has.
+      # LLVM: as release.yml's MSYS2 UCRT64 job, the LLVM built by osmesa-install.sh (without zstd or
+      # libxml2), restored from release.yml's cache (building LLVM on Windows takes hours; if the
+      # cache is missing, osmesa-install.sh builds it). Not MSYS2's LLVM, whose static libraries
+      # import libzstd.dll (llvm-config --system-libs: -lzstd.dll), which the test programs must not
+      # depend on. Mesa 18.3.6 is built with SCons and Python 2, which MSYS2 no longer has.
+      - name: Restore release.yml's LLVM
+        uses: actions/cache/restore@v6
+        with:
+          path: llvm-${{ env.CI_LLVM_VERSION }}
+          key: release-windows-ucrt64-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_RELEASE_LLVM_CACHE_VERSION }}
+
+      # freeglut: GL/glut.h, for the osdemos. No zlib: Mesa has no shader cache on Windows, and
+      # LLVM is built without zlib
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -112,19 +131,35 @@ jobs:
           pacboy: >-
             gcc:p binutils:p pkgconf:p cmake:p meson:p ninja:p
             python:p python-mako:p python-yaml:p python-packaging:p
-            zlib:p llvm:p freeglut:p
+            freeglut:p
 
       - name: Build OSMesa, GLU and osdemo
         run: |
-          mkdir -p build "$HOME/osmesa"
+          llvm="$PWD/llvm-$CI_LLVM_VERSION"
+          mkdir -p build "$HOME/osmesa" "$llvm"
           cd build
-          env OSMESA_VERSION=$CI_MESA_VERSION OSMESA_PREFIX="$HOME/osmesa" LLVM_PREFIX="$MSYSTEM_PREFIX" \
-              PYTHON="$MSYSTEM_PREFIX/bin/python3" MKJOBS=$(nproc) \
+          env OSMESA_VERSION=$CI_MESA_VERSION LLVM_VERSION=$CI_LLVM_VERSION OSMESA_PREFIX="$HOME/osmesa" LLVM_PREFIX="$llvm" \
+              CC=gcc CXX=g++ PYTHON="$MSYSTEM_PREFIX/bin/python3" MKJOBS=$(nproc) \
               bash ../osmesa-install.sh
 
-      # mangling and zlib (release/check-install.sh)
-      - name: Check the installed libraries
-        run: bash release/check-install.sh "$HOME/osmesa" build
+      # mangling, no zlib, x86_64, and the test programs only need Windows system DLLs (no MSYS2
+      # DLLs such as libzstd.dll) (release/check-install.sh)
+      - name: Check the installed libraries and test programs
+        run: bash release/check-install.sh "$HOME/osmesa" build x86_64
+
+      # osmesa-install.sh lets the osdemos fail on Windows: here they must run
+      - name: Run the osdemos and the multithreaded test
+        # one command per line: under bash -e, a failure on the left of && doesn't stop the step
+        run: |
+          cd build/mesa-demos-*/src/osdemos
+          ./osdemo32.exe ci32.tga
+          test -s ci32.tga
+          ./osdemo.exe ci.tga
+          test -s ci.tga
+          ./osdemo16.exe ci16.tga
+          test -s ci16.tga
+          # alternating softpipe and llvmpipe between the threads
+          ./osmesa_mt_test.exe 8 50 2
 
       - name: Diagnostics (on failure)
         if: failure()
