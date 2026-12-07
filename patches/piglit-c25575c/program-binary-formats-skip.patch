@@ -1,0 +1,33 @@
+restore-sso-program calls glGetProgramBinary without checking GL_NUM_PROGRAM_BINARY_FORMATS. An
+implementation may support no binary format: ARB_get_program_binary's minimum value for
+NUM_PROGRAM_BINARY_FORMATS is 0, and "An INVALID_OPERATION error is generated if GetProgramBinary
+is called ... if the value of NUM_PROGRAM_BINARY_FORMATS is zero". With Mesa built without a shader
+cache (osmesa-install's Windows builds, -Dshader-cache=disabled) or with softpipe, which report no
+format, the test then fails instead of skipping. Skip when there is no format, as
+restore-implicit-use-program, reset-uniform and xfb-varyings already do
+(https://github.com/devernay/osmesa-install/issues/54).
+Not yet reported upstream; draft in https://github.com/devernay/osmesa-install/issues/58
+
+diff --git a/tests/spec/arb_get_program_binary/restore-sso-program.c b/tests/spec/arb_get_program_binary/restore-sso-program.c
+index 23d9998..9a6874d 100644
+--- a/tests/spec/arb_get_program_binary/restore-sso-program.c
++++ b/tests/spec/arb_get_program_binary/restore-sso-program.c
+@@ -44,6 +44,7 @@ piglit_init(int argc, char **argv)
+ {
+ 	GLuint vs_prog, fs_prog;
+ 	GLint ok;
++	int num_formats = 0;
+ 	static GLuint pipeline;
+ 
+ 	static const char *vs_code =
+@@ -63,6 +64,10 @@ piglit_init(int argc, char **argv)
+ 	piglit_require_extension("GL_ARB_get_program_binary");
+ 	piglit_require_extension("GL_ARB_separate_shader_objects");
+ 
++	glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &num_formats);
++	if (num_formats == 0)
++		piglit_report_result(PIGLIT_SKIP);
++
+ 	vs_prog = glCreateShaderProgramv(GL_VERTEX_SHADER, 1, &vs_code);
+ 	piglit_link_check_status(vs_prog);
+ 

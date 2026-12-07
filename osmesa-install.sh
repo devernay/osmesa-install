@@ -12,7 +12,8 @@
 #   minimum macOS version, so it is not suitable for redistribution.
 # - OSMESA_VERSION: Mesa version (25.0.7, the last Mesa with OSMesa, by default: built with meson, it
 #   needs meson, ninja and a python3 (PYTHON) with the mako, yaml and packaging modules; 18.3.6 for the
-#   autoconf build, and the default on macOS before 10.12, where Mesa 25 was never tested)
+#   autoconf build, and the default on macOS before 10.12, where Mesa 25 was never tested; 26.3.1, opt-in:
+#   Mesa 25.1 removed OSMesa, which is put back from patches/mesa-26.3.1, and it needs meson 1.5.0 or later)
 # - SILENT_LOG: redirect output and error to log file (0/1, 0 by default)
 # - BUILD_OSMESA: build and install OSMesa (0/1, 1 by default)
 # - BUILD_GLU: build and install GLU (0/1, 1 by default)
@@ -324,6 +325,11 @@ if [ "$buildosmesa" = 1 ] && [ "$mesonbuild" = 1 ]; then
             exit 1
         fi
     done
+    # Mesa 25.1 and later need meson 1.5.0 or later
+    if version_gt "$mesaversion" 25.0.99 && version_gt 1.5.0 "$(meson --version)"; then
+        echo "Error: Mesa $mesaversion needs meson 1.5.0 or later (found meson $(meson --version))"
+        exit 1
+    fi
     if [ -z "$pythonbin" ] || ! "$pythonbin" -c "import mako, yaml, packaging" 2>/dev/null; then
         echo "Error: python3 with the mako, yaml and packaging modules is required to build Mesa $mesaversion."
         echo "Install them (e.g. \"python3 -m pip install mako pyyaml packaging\"), or set PYTHON to a python3 that has them."
@@ -718,6 +724,14 @@ if [ "$osmesadriver" = 3 ] || [ "$osmesadriver" = 4 ]; then
     if [ "$mesonbuild" = 1 ]; then
         # the LLVM components used by Mesa's llvmpipe (see llvm_modules in Mesa's meson.build)
         llvmcomponents="bitwriter engine mcdisassembler mcjit core executionengine scalaropts transformutils instcombine coroutines native passes"
+        if version_gt "$mesaversion" 25.0.99; then
+            # Mesa 26.3.1 adds lto, and all-targets on macOS (lp_build_create_jit_compiler_for_module()
+            # initializes every target of LLVM there)
+            llvmcomponents="$llvmcomponents lto"
+            if [ "$osname" = Darwin ]; then
+                llvmcomponents="$llvmcomponents all-targets"
+            fi
+        fi
         llvmlibs=$("${llvmconfigbinary}" --link-static --ldflags --libs $llvmcomponents)
         llvmlibsadd="$llvmdepldflags $("${llvmconfigbinary}" --link-static --system-libs)"
     else
@@ -804,8 +818,9 @@ echo "* applying patches..."
 #install-GL-headers.patch still valid with Mesa 17.0.3
 #lp_scene-safe.patch still valid with Mesa 17.0.3
 #mesa-glversion-override.patch
-#osmesa-gallium-driver.patch still valid with Mesa 17.0.3
-#llvmpipe-pack-saturate.patch only for Mesa 25.0.7 (llvmpipe: saturating packs on every architecture)
+#osmesa-gallium-driver.patch still valid with Mesa 17.0.3 (Mesa 26.3.1: in its OSMesa frontend, patches/mesa-26.3.1/osmesa)
+#llvmpipe-pack-saturate.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: saturating packs on every architecture)
+#osmesa-meson.patch only for Mesa 26.3.1 (build the OSMesa frontend again, removed in Mesa 25.1, see below)
 #llvmpipe-guardband-viewport.patch only for Mesa 25.0.7 (llvmpipe: viewport clipping without the linear rasterizer, from Mesa 26.3)
 #llvmpipe-lerp-round.patch only for Mesa 25.0.7 (gallivm: round unsigned normalized lerps on every architecture, as x86's SSSE3/AVX2 paths do)
 #gallivm-image-ms-bool.patch only for Mesa 25.0.7 (gallivm: a bool, not a pointer, for lp_build_image_function_type(); an error with MSVC, fixed in Mesa 25.2)
@@ -825,7 +840,7 @@ echo "* applying patches..."
 #llvmpipe-snorm-blend-alpha.patch only for Mesa 25.0.7 (llvmpipe: snorm alpha blended separately when only one factor is inverse, from Mesa 26.3)
 #llvmpipe-scissor-planes.patch only for Mesa 25.0.7 (llvmpipe: scissor planes on exact pixel edges with MSAA, from Mesa 25.3)
 #st-vs-input-bases.patch only for Mesa 25.0.7 (mesa/st: vertex shader input bases recomputed after linking, from Mesa 26.3)
-#llvmpipe-frontfacing-bool.patch only for Mesa 25.0.7 (llvmpipe: the face of points and lines stored as a bool, not a float, in a 1-bit field; not fixed upstream)
+#llvmpipe-frontfacing-bool.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: the face of points and lines stored as a bool, not a float, in a 1-bit field; not fixed upstream)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -882,7 +897,14 @@ if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then
     PATCHES="$PATCHES disable_shader_cache.patch"
 fi
 
-#if mangled, add mgl_export (for mingw), and mgl-namespace (put back mangling support, for Mesa >= 19.2.2)
+# Mesa 25.1 removed OSMesa: for later Mesa versions, the OSMesa frontend (Mesa 25.0.7's, adapted) is
+# copied from patches/mesa-$mesaversion/osmesa into the source tree, and osmesa-meson.patch builds it
+if version_gt "$mesaversion" 25.0.99; then
+    PATCHES="$PATCHES osmesa-meson.patch"
+fi
+
+#if mangled, add mgl_export (for mingw), and mgl-namespace (put back mangling support, for Mesa >= 19.2.2;
+#rewritten for the glapi of Mesa 26.3.1)
 if [ "$mangled" = 1 ]; then
     PATCHES="$PATCHES mgl_export.patch mgl-namespace.patch"
 fi
@@ -920,6 +942,10 @@ if [ "$osname" = Darwin ]; then
     fi
 fi
 
+if [ -d "$srcdir/patches/mesa-$mesaversion/osmesa" ]; then
+    echo "* adding the OSMesa frontend from patches/mesa-$mesaversion/osmesa"
+    cp -R "$srcdir/patches/mesa-$mesaversion/osmesa/." "mesa-${mesaversion}/"
+fi
 for i in $PATCHES; do
     if [ -f "$srcdir/patches/mesa-$mesaversion/$i" ]; then
         echo "* applying patch $i"
@@ -962,9 +988,12 @@ elif [ "$mangled" = 1 ]; then
     esac
 fi
 
-echo "* fixing src/mapi/glapi/glapi_getproc.c..."
-# functions in the dispatch table sre not stored with the mgl prefix
-sed -i.bak -e 's/MANGLE/MANGLE_disabled/' src/mapi/glapi/glapi_getproc.c
+# (Mesa 25.1 and later have no glapi_getproc.c)
+if [ -f src/mapi/glapi/glapi_getproc.c ]; then
+    echo "* fixing src/mapi/glapi/glapi_getproc.c..."
+    # functions in the dispatch table sre not stored with the mgl prefix
+    sed -i.bak -e 's/MANGLE/MANGLE_disabled/' src/mapi/glapi/glapi_getproc.c
+fi
 
 echo "* building Mesa..."
 use_scons=0
@@ -1212,8 +1241,10 @@ elif [ "$use_meson" = 1 ]; then
     else
         osmesalib=OSMesa32
     fi
-    # no window system platforms, except windows on Windows: it also sets the Windows-specific glapi
-    # defines (_GLAPI_NO_EXPORTS, ...) needed to link Mesa's static libraries into the OSMesa DLL
+    # no window system platforms, except windows on Windows: in Mesa 25.0.7, it also sets the
+    # Windows-specific glapi defines (_GLAPI_NO_EXPORTS, ...) needed to link Mesa's static libraries
+    # into the OSMesa DLL; Mesa 26.3.1 has none of them, and builds its glapi as for its WGL target
+    # (-D_GDI32_), where the dispatch goes through _mesa_glapi_get_dispatch()
     mesonplatforms=
     case "$osname" in
         Msys*|MSYS*|MINGW*) mesonplatforms=windows;;
@@ -1236,9 +1267,12 @@ elif [ "$use_meson" = 1 ]; then
         -Dzstd=disabled \
         -Dxmlconfig=disabled \
         -Dexpat=disabled"
+    # (deprecated in Mesa 25.1, where it does nothing)
+    if version_gt "$mesaversion" 25.0.99; then mesonopts=${mesonopts/-Dshared-glapi=disabled/}; fi
     # the on-disk shader cache is compiled in but off by default: a program using OSMesa opts in at
     # run time (MESA_SHADER_CACHE_DISABLE=false, MESA_SHADER_CACHE_DIR), see the README. It needs
-    # zlib. Mesa 25.0.7 refuses the shader cache on Windows: no cache and no zlib there.
+    # zlib. Mesa (25.0.7 and 26.3.1) refuses the shader cache on Windows: no cache and no zlib
+    # there.
     if [ "$shadercache" = 1 ]; then
         mesonopts="$mesonopts -Dzlib=enabled -Dshader-cache=enabled -Dshader-cache-default=false"
     else

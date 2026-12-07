@@ -1,0 +1,23 @@
+piglit's fallback htobe32() (used where the system has none, e.g. macOS) swaps the bytes wrongly:
+0x22334455 gives 0x22222222 instead of 0x55443322. nv_copy_depth_to_color computes its expected
+colors with it, so it failed on macOS although Mesa's output was right
+(https://github.com/devernay/osmesa-install/issues/30). Correct shifts.
+Not yet reported upstream; draft in https://github.com/devernay/osmesa-install/issues/42
+
+diff --git a/tests/util/piglit-util.h b/tests/util/piglit-util.h
+index 5434aa7..a233a1b 100644
+--- a/tests/util/piglit-util.h
++++ b/tests/util/piglit-util.h
+@@ -125,9 +125,9 @@ htobe32(uint32_t host_32bits)
+ 	return host_32bits;
+ #else
+ 	return ((host_32bits >> 24) & 0x000000FF) |
+-	       ((host_32bits >> 16) & 0x0000FF00) |
+-	       ((host_32bits >>  8) & 0x00FF0000) |
+-	       (host_32bits         & 0xFF000000);
++	       ((host_32bits >>  8) & 0x0000FF00) |
++	       ((host_32bits <<  8) & 0x00FF0000) |
++	       ((host_32bits << 24) & 0xFF000000);
+ #endif
+ }
+ #endif /* HAVE_ASPRINTF */

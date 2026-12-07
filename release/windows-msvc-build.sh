@@ -39,8 +39,13 @@ MKJOBS=${MKJOBS:-$(nproc)}
 gluversion=9.0.1
 mesasrc=$repo/build/mesa-$CI_MESA_VERSION
 glusrc=$repo/build/glu-$gluversion
-# the LLVM components used by Mesa's llvmpipe (as in release/package.sh)
+# the LLVM components used by Mesa's llvmpipe (as in release/package.sh; Mesa 26.3.1 adds lto)
 llvmcomponents="bitwriter engine mcdisassembler mcjit core executionengine scalaropts transformutils instcombine coroutines native passes"
+# newmesa=1 for Mesa 25.1 and later, whose OSMesa frontend comes from patches/mesa-<version>/osmesa
+case "$CI_MESA_VERSION" in
+    25.[1-9]*|2[6-9].*|[3-9][0-9].*) newmesa=1 llvmcomponents="$llvmcomponents lto";;
+    *) newmesa=0;;
+esac
 
 # Git Bash would rewrite arguments that look like POSIX paths (/MT, /OUT:...) for native programs:
 # pass every argument as is, and give native programs Windows paths (win PATH: C:/...).
@@ -146,6 +151,11 @@ osmesa)
     [ -x "$LLVM_PREFIX/bin/llvm-config.exe" ] || bash "$0" llvm
     llvmconfig=$LLVM_PREFIX/bin/llvm-config.exe
     "$llvmconfig" --version
+    if [ "$newmesa" = 1 ]; then
+        # Mesa 25.1 and later need meson 1.5.0 or later
+        mv=$(meson --version | tr -d '\r')
+        [ "$(printf '%s\n' 1.5.0 "$mv" | sort -V | head -n 1)" = 1.5.0 ] || { echo "Error: meson $mv, Mesa $CI_MESA_VERSION needs 1.5.0 or later"; exit 1; }
+    fi
     mkdir -p build "$OSMESA_PREFIX"
     cd build
     start=$SECONDS
@@ -154,8 +164,14 @@ osmesa)
     tar xJf "mesa-$CI_MESA_VERSION.tar.xz" || echo "tar exit status $?"
     test -f "$mesasrc/meson.build"
     # the patches of osmesa-install.sh's PATCHES list, in its order, that exist for this version,
-    # then those of a mangled build (mgl-namespace.patch); not its macOS-only list
-    patches="$(sed -n '/^PATCHES="\\$/,/^"$/p' "$repo/osmesa-install.sh" | sed -e '1d' -e '$d' -e 's/[ \\]*$//') mgl_export.patch mgl-namespace.patch"
+    # then (Mesa 25.1 and later) those of its block for them, after their OSMesa frontend is copied
+    # into the tree, then those of a mangled build (mgl-namespace.patch); not its macOS-only list
+    patches="$(sed -n '/^PATCHES="\\$/,/^"$/p' "$repo/osmesa-install.sh" | sed -e '1d' -e '$d' -e 's/[ \\]*$//')"
+    if [ "$newmesa" = 1 ]; then
+        cp -R "$repo/patches/mesa-$CI_MESA_VERSION/osmesa/." "$mesasrc/"
+        patches="$patches $(sed -n '/^if version_gt "$mesaversion" 25.0.99; then$/,/^fi$/s/^    PATCHES="$PATCHES \(.*\)"$/\1/p' "$repo/osmesa-install.sh")"
+    fi
+    patches="$patches mgl_export.patch mgl-namespace.patch"
     applied=
     for p in $patches; do
         if [ -f "$repo/patches/mesa-$CI_MESA_VERSION/$p" ]; then
@@ -176,14 +192,18 @@ osmesa)
     for def in src/gallium/targets/osmesa/osmesa.def.in src/gallium/targets/libgl-gdi/opengl32.def.in; do
         if [ -f "$def" ]; then sed -e 's/^gl/mgl/' "$def" > "$def.new" && mv "$def.new" "$def"; fi
     done
-    sed -i.bak -e 's/MANGLE/MANGLE_disabled/' src/mapi/glapi/glapi_getproc.c
+    # (Mesa 25.1 and later have no glapi_getproc.c)
+    if [ -f src/mapi/glapi/glapi_getproc.c ]; then sed -i.bak -e 's/MANGLE/MANGLE_disabled/' src/mapi/glapi/glapi_getproc.c; fi
     # LLVM through our llvm-config: without CMake for meson, it can't find Visual Studio's LLVM
     printf '%s\n' '[binaries]' "llvm-config = '$(win "$llvmconfig")'" "cmake = 'false'" > meson-native.ini
     # osmesa-install.sh's meson options for Windows (no shader cache, no zlib), with cl and the CRT
+    # (-Dshared-glapi: deprecated in Mesa 25.1, where it does nothing)
+    sharedglapi=-Dshared-glapi=disabled
+    [ "$newmesa" = 0 ] || sharedglapi=
     env CC=cl CXX=cl meson setup build-meson --native-file meson-native.ini \
         --prefix="$(win "$OSMESA_PREFIX")" -Dlibdir=lib -Dbuildtype=release -Db_vscrt="$MSVC_CRT" \
         -Dosmesa=true -Dplatforms=windows -Dglx=disabled -Degl=disabled -Dgbm=disabled \
-        -Dgles1=disabled -Dgles2=disabled -Dshared-glapi=disabled -Dvulkan-drivers= \
+        -Dgles1=disabled -Dgles2=disabled $sharedglapi -Dvulkan-drivers= \
         -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dzstd=disabled \
         -Dxmlconfig=disabled -Dexpat=disabled -Dzlib=disabled -Dshader-cache=disabled \
         -Dgallium-drivers=llvmpipe,softpipe -Dllvm=enabled -Dshared-llvm=disabled \

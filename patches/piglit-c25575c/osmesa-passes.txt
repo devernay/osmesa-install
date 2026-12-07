@@ -1,0 +1,10 @@
+# Minimum number of tests that pass, per profile and platform (release/piglit.sh compare), for
+# archives built with OSMESA_VERSION=26.3.1 (PIGLIT_MESA=26.3.1): fewer means tests that skip or
+# don't run instead of passing, which the expected failures can't see (piglit reports a test that
+# can't get its context as skipped). Only measured platforms are listed: Linux aarch64, where
+# sanity passed 28 of its 29 tests, and llvmpipe_gl is 8 below the 6577 passes of the first run
+# (December 2026), the same margin as for Mesa 25.0.7. Add the other platforms when they are run,
+# and raise the numbers when more tests pass.
+# profile     platform        minimum passes
+sanity        linux-aarch64   28
+llvmpipe_gl   linux-aarch64   6569

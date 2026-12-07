@@ -23,25 +23,38 @@
 # The tests that Mesa's CI skips on llvmpipe (*-skips.txt) are excluded (piglit run -x).
 #
 # Environment: WORK (/root/piglit-work; for "local", on the host: /tmp/osmesa-piglit-local),
-# PROFILE (llvmpipe_gl), JOBS (4: tests run in parallel), MKJOBS (4), TIMEOUT (300 s per test),
-# GALLIUM_DRIVER (llvmpipe; or softpipe), PYTHON (python3: runs piglit and piglit-compare.py),
-# CMAKE_PREFIX_PATH (/opt/local on macOS, for libpng).
+# PIGLIT_MESA (25.0.7), PROFILE (llvmpipe_gl), JOBS (4: tests run in parallel), MKJOBS (4),
+# TIMEOUT (300 s per test), GALLIUM_DRIVER (llvmpipe; or softpipe), PYTHON (python3: runs piglit
+# and piglit-compare.py), CMAKE_PREFIX_PATH (/opt/local on macOS, for libpng).
 # "local" only: CONTAINER (podman), IMAGE (docker.io/library/rockylinux:9), PLATFORM (the host's:
 # linux/arm64 or linux/amd64), CPUS (4), MEMORY_GB (6).
 
 set -eu
 set -o pipefail
 
-# piglit: the commit used by Mesa 25.0's CI (.gitlab-ci/container/build-piglit.sh in Mesa 25.0.7)
-PIGLIT_COMMIT=68658566da1c9cd6a378b5ca36999617e26440e7
 PIGLIT_URL=https://gitlab.freedesktop.org/mesa/piglit.git
-# applied in this order, from patches/piglit-<first 7 characters of PIGLIT_COMMIT>/ (which also has
-# our expectations)
-PIGLIT_PATCHES="osmesa-framework.patch disable-vs_in.patch numpy2-reshape.patch htobe32-fallback.patch
+# PIGLIT_MESA (25.0.7, or 26.3.1 for archives built with OSMESA_VERSION=26.3.1): the Mesa release
+# whose CI expectations are used; PIGLIT_COMMIT and the patches are pinned to it.
+# PIGLIT_COMMIT: the commit used by that Mesa's CI (.gitlab-ci/container/build-piglit.sh).
+# PIGLIT_PATCHES: applied in this order, from patches/piglit-<first 7 characters of PIGLIT_COMMIT>/
+# (which also has our expectations). GL_VERSION: what llvmpipe reports.
+MESA_VERSION=${PIGLIT_MESA:-25.0.7}
+case "$MESA_VERSION" in
+25.0.7)
+    PIGLIT_COMMIT=68658566da1c9cd6a378b5ca36999617e26440e7
+    PIGLIT_PATCHES="osmesa-framework.patch disable-vs_in.patch numpy2-reshape.patch
+    htobe32-fallback.patch sample-mask-simple-percent.patch program-binary-formats-skip.patch"
+    MESA_SHA256=592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6
+    GL_VERSION=4.5;;
+26.3.1)
+    # (this piglit has the numpy 2 fix)
+    PIGLIT_COMMIT=c25575c9bfc82d48d6895af98eea5d9ed01f23f8
+    PIGLIT_PATCHES="osmesa-framework.patch disable-vs_in.patch htobe32-fallback.patch
     sample-mask-simple-percent.patch program-binary-formats-skip.patch"
-# the Mesa release whose CI expectations are used: PIGLIT_COMMIT and the patches are pinned to it
-MESA_VERSION=25.0.7
-MESA_SHA256=592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6
+    MESA_SHA256=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
+    GL_VERSION=4.6;;
+*) echo "Error: PIGLIT_MESA=$MESA_VERSION: only 25.0.7 and 26.3.1 are supported" >&2; exit 1;;
+esac
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 patchdir=$repo/patches/piglit-$(echo "$PIGLIT_COMMIT" | cut -c1-7)
@@ -196,8 +209,8 @@ do_build() {
     # (no "echo | grep -q": with pipefail, grep -q exiting early could fail the pipe)
     case "$info" in *"GL_RENDERER = $GALLIUM_DRIVER"*) ;; *) die "glinfo: not $GALLIUM_DRIVER";; esac
     if [ "$GALLIUM_DRIVER" = llvmpipe ]; then
-        case "$info" in *"GL_VERSION = 4.5 (Compatibility Profile)"*) ;;
-            *) die "glinfo: not an OpenGL 4.5 compatibility context";; esac
+        case "$info" in *"GL_VERSION = $GL_VERSION (Compatibility Profile)"*) ;;
+            *) die "glinfo: not an OpenGL $GL_VERSION compatibility context";; esac
     fi
 }
 
@@ -311,6 +324,7 @@ do_local() {
     # shellcheck disable=SC2016 # expanded in the container
     "$container" run --rm --platform "$platform" --security-opt label=disable \
         --cpus "${CPUS:-4}" --memory "${MEMORY_GB:-6}g" -v "$WORK:/host" \
+        -e PIGLIT_MESA="$MESA_VERSION" \
         -e MKJOBS="$MKJOBS" -e JOBS="$JOBS" -e TIMEOUT="$TIMEOUT" -e GALLIUM_DRIVER="$GALLIUM_DRIVER" \
         -e ARCHIVE="/host/out/$(basename "$a")" -e PROFILES="$*" \
         "$image" bash -c '

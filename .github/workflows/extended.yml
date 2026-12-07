@@ -1,9 +1,11 @@
 name: extended
 
 # Builds that must not run on every pull request (policy for all Natron-related repos): macOS
-# (arm64 runners are scarce) for Mesa 25.0.7, and the Mesa 18.3.6 variant. They run weekly
-# (Saturday 03:17 UTC, like the plug-ins), and on demand. They always build: they use a rolling
-# runner image and MacPorts, so an unchanged commit can still break.
+# (arm64 runners are scarce) for Mesa 25.0.7, the Mesa 18.3.6 variant, and the opt-in Mesa 26.3.1
+# (OSMesa put back from patches/mesa-26.3.1) on every platform, built and tested but published
+# nowhere. They run weekly (Saturday 03:17 UTC, like the plug-ins), and on demand. They always
+# build: they use rolling runner images, MacPorts, MSYS2, dnf and pip, so an unchanged commit can
+# still break.
 
 on:
   schedule:
@@ -20,6 +22,9 @@ concurrency:
 env:
   # Same as in build.yml: bump when the LLVM build in osmesa-install.sh changes.
   CI_LLVM_CACHE_VERSION: v1
+  # The Mesa 26.3.1 jobs build like release.yml (release/linux-build.sh, release/windows-msvc-build.sh)
+  # and only restore its LLVM caches (same as its CI_LLVM_CACHE_VERSION); without them, they build LLVM.
+  CI_RELEASE_LLVM_CACHE_VERSION: v2
 
 jobs:
   macos:
@@ -40,6 +45,10 @@ jobs:
             llvm: 6.0.1
             macports: .github/macports-mesa18.yaml
             python_select: python27
+          - mesa: 26.3.1
+            llvm: 19.1.7
+            macports: .github/macports-mesa25.yaml
+            python_select: ""
     env:
       PYTHON: /opt/local/bin/python3.13
     steps:
@@ -96,3 +105,146 @@ jobs:
       # mangling, zlib, arm64 only, and the test programs only depend on system libraries
       - name: Check the installed libraries and test programs
         run: bash release/check-install.sh "$HOME/osmesa" build arm64
+
+  # Mesa 26.3.1 (opt-in): as release.yml's Linux jobs, without publishing (no piglit gate yet)
+  linux-mesa26:
+    name: Linux ${{ matrix.arch }} (Rocky 9, gcc-toolset-14), Mesa 26.3.1
+    runs-on: ${{ matrix.runner }}
+    container: rockylinux:9
+    # about 15 min with release.yml's cached LLVM, 60 min when LLVM is built
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x86_64, runner: ubuntu-24.04}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
+    env:
+      CI_MESA_VERSION: 26.3.1
+      CI_LLVM_VERSION: 19.1.7
+      NAME: osmesa-install-osmesa-mesa-26.3.1-llvm-19.1.7-linux-${{ matrix.arch }}
+    steps:
+      - name: Install git (for actions/checkout)
+        run: dnf install -y git
+      - uses: actions/checkout@v7
+      - name: Restore release.yml's LLVM
+        uses: actions/cache/restore@v6
+        with:
+          path: /root/llvm-${{ env.CI_LLVM_VERSION }}
+          key: release-linux-rocky9-gcc14-${{ matrix.arch }}-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_RELEASE_LLVM_CACHE_VERSION }}
+      - name: Install the build tools
+        run: bash release/linux-build.sh deps
+      # (builds LLVM if it wasn't restored)
+      - name: Build OSMesa, GLU and osdemo
+        run: bash release/linux-build.sh osmesa
+      - name: Check the libraries and test programs
+        run: bash release/linux-build.sh check ${{ matrix.arch }}
+      - name: Package (not published)
+        run: bash release/linux-build.sh package "$NAME" ${{ matrix.arch }}
+      - name: Test the archive with CMake
+        run: bash release/linux-build.sh test-cmake "$NAME"
+      - name: Test the archive with pkg-config
+        run: bash release/linux-build.sh test-pkgconfig "$NAME"
+
+  # Mesa 26.3.1 (opt-in): as release.yml's MSYS2 UCRT64 job, without publishing
+  windows-mesa26:
+    name: Windows (MSYS2 UCRT64), Mesa 26.3.1
+    runs-on: windows-2025
+    # about 15 min with release.yml's cached LLVM; building LLVM takes 1.5-2 h
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      CI_LLVM_VERSION: 19.1.7
+    steps:
+      - name: No CRLF in the checkout (scripts)
+        shell: bash # before MSYS2 is set up
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      # As release.yml's MSYS2 UCRT64 job: the LLVM built by osmesa-install.sh (without zstd or
+      # libxml2), not MSYS2's, whose static libraries import libzstd.dll (llvm-config --system-libs:
+      # -lzstd.dll) through LLVMRunPasses' pass builder (PGO -> InstrProf -> compression), which the
+      # test programs must not depend on. If the cache is missing, osmesa-install.sh builds LLVM.
+      - name: Restore release.yml's LLVM
+        uses: actions/cache/restore@v6
+        with:
+          path: llvm-${{ env.CI_LLVM_VERSION }}
+          key: release-windows-ucrt64-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_RELEASE_LLVM_CACHE_VERSION }}
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          cache: true
+          install: >-
+            make patch diffutils tar xz curl bison flex autoconf automake libtool
+          pacboy: >-
+            gcc:p binutils:p pkgconf:p cmake:p meson:p ninja:p
+            python:p python-mako:p python-yaml:p python-packaging:p
+            freeglut:p
+      - name: Build OSMesa, GLU and osdemo
+        run: |
+          llvm="$PWD/llvm-$CI_LLVM_VERSION"
+          mkdir -p build "$HOME/osmesa" "$llvm"
+          cd build
+          env OSMESA_VERSION=26.3.1 LLVM_VERSION=$CI_LLVM_VERSION OSMESA_PREFIX="$HOME/osmesa" LLVM_PREFIX="$llvm" \
+              CC=gcc CXX=g++ PYTHON="$MSYSTEM_PREFIX/bin/python3" MKJOBS=$(nproc) \
+              bash ../osmesa-install.sh
+      - name: Check the installed libraries and test programs
+        run: bash release/check-install.sh "$HOME/osmesa" build x86_64
+      # osmesa-install.sh lets the osdemos fail on Windows: here they must run
+      - name: Run the osdemos and the multithreaded test
+        # one command per line: under bash -e, a failure on the left of && doesn't stop the step
+        run: |
+          cd build/mesa-demos-*/src/osdemos
+          ./osdemo32.exe ci32.tga
+          test -s ci32.tga
+          ./osdemo.exe ci.tga
+          test -s ci.tga
+          ./osdemo16.exe ci16.tga
+          test -s ci16.tga
+          # alternating softpipe and llvmpipe between the threads
+          ./osmesa_mt_test.exe 8 50 2
+
+  # Mesa 26.3.1 (opt-in): as release.yml's MSVC jobs (/MD only), without publishing
+  windows-msvc-mesa26:
+    name: Windows x86_64 (MSVC, /MD), Mesa 26.3.1
+    runs-on: windows-2025
+    # about 20 min with release.yml's cached LLVM, plus about 70 min when LLVM is built
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI_MESA_VERSION: 26.3.1
+      CI_LLVM_VERSION: 19.1.7
+      MSVC_CRT: md
+      NAME: osmesa-install-osmesa-mesa-26.3.1-llvm-19.1.7-windows-msvc-md-x86_64
+    steps:
+      - name: No CRLF in the checkout (scripts, patches, gl_mangle.h.in)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - name: Restore release.yml's LLVM
+        uses: actions/cache/restore@v6
+        with:
+          path: llvm-${{ env.CI_LLVM_VERSION }}
+          key: release-windows-msvc-md-x86_64-llvm-${{ env.CI_LLVM_VERSION }}-${{ env.CI_RELEASE_LLVM_CACHE_VERSION }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install meson, ninja, mako, pyyaml, packaging, winflexbison
+        run: bash release/windows-msvc-build.sh deps
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      # (builds LLVM if it wasn't restored)
+      - name: Build OSMesa and GLU
+        run: bash release/windows-msvc-build.sh osmesa
+      - name: Check the libraries and run the test programs
+        run: bash release/windows-msvc-build.sh check
+      - name: Package (not published)
+        run: bash release/windows-msvc-build.sh package "$NAME"
+      - name: Test the archive with CMake
+        run: bash release/windows-msvc-build.sh test-cmake "$NAME"
+      - name: Test the archive with its link-flags.txt (cl)
+        run: bash release/windows-msvc-build.sh test-linkflags "$NAME"
