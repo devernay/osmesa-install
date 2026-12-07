@@ -7,6 +7,7 @@ Script and patches to build and install variations of OSMesa http://www.mesa3d.o
 - possibility to also compile and install LLVM for the `llvmpipe` driver: 19.1.7 for Mesa 25.0.7, 6.0.1 (or 4.0.1, 3.4.2) for Mesa 18.3.6
 - Mesa 25.0.7 (default), the last Mesa release with OSMesa (meson, see below), or Mesa 18.3.6 (`OSMESA_VERSION=18.3.6`, autoconf; the default on macOS before 10.12, where Mesa 25 was never tested)
 - Mesa 26.3.1 (`OSMESA_VERSION=26.3.1`, opt-in): OSMesa, removed in Mesa 25.1, is put back by the script (see [PATCHES.md](PATCHES.md#6b-mesa-2631-opt-in)). It needs meson 1.5.0 or later. It is tested on macOS arm64 and Linux aarch64; Linux x86_64 and Windows are built and tested by the weekly workflow
+- Mesa main (`OSMESA_VERSION=main`, unsupported, for tracking only): a snapshot of Mesa's main branch, downloaded again at every run, built with the patches and the OSMesa frontend of 26.3.1 (see [PATCHES.md](PATCHES.md#6c-mesa-main-tracking)). The weekly workflow builds it on Linux x86_64 to show what the next Mesa release will need; it is expected to break as Mesa moves on, and nothing built from it is published
 
 ## Prerequisites (macOS)
 
