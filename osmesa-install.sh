@@ -14,6 +14,8 @@
 #   needs meson, ninja and a python3 (PYTHON) with the mako, yaml and packaging modules; 18.3.6 for the
 #   autoconf build, and the default on macOS before 10.12, where Mesa 25 was never tested)
 # - SILENT_LOG: redirect output and error to log file (0/1, 0 by default)
+# - BUILD_OSMESA: build and install OSMesa (0/1, 1 by default)
+# - BUILD_GLU: build and install GLU (0/1, 1 by default)
 # - BUILD_OSDEMO: try to compile and run osdemo (0/1, 1 by default)
 # - MANGLED: build a mangled OSMesa and GLU (function names are prefixed with "m") (0/1, 1 by default)
 # - SHARED: build shared OSMesa libraries (0/1, 0 by default)
@@ -250,7 +252,8 @@ else
     echo "Error: osmesadriver must be 1, 2, 3 or 4"
     exit 1
 fi
-if [ "$clean" = 1 ]; then
+# only the stages that run have a source tree to clean
+if [ "$clean" = 1 ] && { [ "$buildosmesa" = 1 ] || [ "$buildglu" = 1 ] || [ "$buildosdemo" = 1 ] || [ "$buildllvm" != 0 ]; }; then
     echo "- clean sources"
 fi
 
