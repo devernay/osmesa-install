@@ -1,0 +1,47 @@
+llvmpipe: store the face of points and lines as a bool
+
+Point and line setup (lp_setup_point.c, twice, and lp_setup_line.c)
+assign the float in the draw module's face slot directly to frontfacing,
+a 1-bit bit-field of the rasterizer's lp_rast_shader_inputs. The draw
+module writes 0.0 or 1.0 there, but with polygon mode POINT or LINE and
+GL_LINE_SMOOTH, setup reads the wrong vertex slot and gets e.g. a window
+coordinate. Converting a float that the bit-field can't represent is
+undefined behaviour: GCC on AArch64 stores the integer's low byte into
+the header word, which also sets viewport_index and layer, and the
+fragment shader then writes past the end of the colour buffer
+(https://github.com/devernay/osmesa-install/issues/56). Storing
+value != 0.0f gives the same face for 0.0 and 1.0 and is defined for any
+value. Not fixed upstream in Mesa 26.3.1 (upstream report draft:
+https://github.com/devernay/osmesa-install/issues/82).
+
+--- a/src/gallium/drivers/llvmpipe/lp_setup_line.c
++++ b/src/gallium/drivers/llvmpipe/lp_setup_line.c
+@@ -647,7 +647,7 @@
+ 
+    if (draw_will_inject_frontface(lp_context->draw) &&
+        setup->face_slot > 0) {
+-      line->inputs.frontfacing = v1[setup->face_slot][0];
++      line->inputs.frontfacing = v1[setup->face_slot][0] != 0.0f;
+    } else {
+       line->inputs.frontfacing = true;
+    }
+--- a/src/gallium/drivers/llvmpipe/lp_setup_point.c
++++ b/src/gallium/drivers/llvmpipe/lp_setup_point.c
+@@ -485,7 +485,7 @@
+ 
+       if (draw_will_inject_frontface(lp_context->draw) &&
+           setup->face_slot > 0) {
+-         point->inputs.frontfacing = v0[setup->face_slot][0];
++         point->inputs.frontfacing = v0[setup->face_slot][0] != 0.0f;
+       } else {
+          point->inputs.frontfacing = true;
+       }
+@@ -567,7 +567,7 @@
+ 
+       if (draw_will_inject_frontface(lp_context->draw) &&
+           setup->face_slot > 0) {
+-         point->inputs.frontfacing = v0[setup->face_slot][0];
++         point->inputs.frontfacing = v0[setup->face_slot][0] != 0.0f;
+       } else {
+          point->inputs.frontfacing = true;
+       }
