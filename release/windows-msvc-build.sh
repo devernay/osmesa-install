@@ -78,8 +78,9 @@ check_dlls() {
 }
 
 # build_tests DIR INCLUDE_DIR LIBPATH...: osmesa_mt_test (as C++, with the pthread shim, as a C++
-# plug-in would) and osdemo (C, GLU), linked with the libraries of link-flags.txt (LINKFLAGS); -WX:
-# linker warnings are errors, e.g. LNK4098 (a CRT mismatch, which would only warn)
+# plug-in would), osdemo (C, GLU) and the plug-in DLL of osmesa_unload_test, linked with the
+# libraries of link-flags.txt (LINKFLAGS), and osmesa_unload_test's host; -WX: linker warnings are
+# errors, e.g. LNK4098 (a CRT mismatch, which would only warn)
 build_tests() {
     local dir=$1 inc=$2 lp='' p
     shift 2
@@ -94,6 +95,12 @@ build_tests() {
     cl -nologo -O2 $crtflag -D_USE_MATH_DEFINES -DUSE_MGL_NAMESPACE -I"$(win "$inc")" \
         "$(win "$repo/osdemo/osdemo.c")" -Fo"$(win "$dir/osdemo.obj")" -Fe"$(win "$dir/osdemo.exe")" \
         -link -WX $lp $LINKFLAGS
+    # shellcheck disable=SC2086
+    cl -nologo -O2 $crtflag -LD -DMANGLED -DOSMESA_UNLOAD_PLUGIN -I"$(win "$inc")" \
+        "$(win "$repo/osdemo/osmesa_unload_test.c")" -Fo"$(win "$dir/osmesa_unload_plugin.obj")" \
+        -Fe"$(win "$dir/osmesa_unload_plugin.dll")" -link -WX $lp $LINKFLAGS
+    cl -nologo -O2 $crtflag "$(win "$repo/osdemo/osmesa_unload_test.c")" -Fo"$(win "$dir/osmesa_unload_test.obj")" \
+        -Fe"$(win "$dir/osmesa_unload_test.exe")" -link -WX
 }
 
 # run_tests DIR: the multithreaded test (softpipe, llvmpipe, mixed; 8 and 32 threads) and osdemo
@@ -102,6 +109,14 @@ run_tests() {
     for d in 0 1 2; do "$1/osmesa_mt_test.exe" 8 20 $d; done
     "$1/osmesa_mt_test.exe" 32 50 2
     (cd "$1" && ./osdemo.exe osdemo.ppm && test -s osdemo.ppm)
+}
+
+# run_unload_test DIR: the plug-in DLL of build_tests loaded, rendered with and unloaded, 20 times
+# with softpipe, then 20 times with both drivers (osdemo/osmesa_unload_test.c). Its watchdog doesn't
+# cover the process's exit: timeout does (Git Bash's coreutils one, not Windows' timeout.exe).
+run_unload_test() {
+    timeout --version >/dev/null || { echo "::error::no coreutils timeout in PATH"; exit 1; }
+    timeout -s TERM 600 "$1/osmesa_unload_test.exe" "$(win "$1/osmesa_unload_plugin.dll")" 20 60
 }
 
 case "$stage" in
@@ -286,11 +301,12 @@ check)
     LINKFLAGS="MangledGLU.lib MangledOSMesa32.lib $("$LLVM_PREFIX/bin/llvm-config.exe" --link-static --libnames $llvmcomponents | tr -d '\r') $("$LLVM_PREFIX/bin/llvm-config.exe" --link-static --system-libs | tr -d '\r') synchronization.lib ws2_32.lib"
     rm -rf build/tests
     build_tests build/tests "$OSMESA_PREFIX/include" "$lib" "$LLVM_PREFIX/lib"
-    for f in osmesa_mt_test osdemo; do check_dlls "build/tests/$f.exe"; done
+    for f in osmesa_mt_test.exe osdemo.exe osmesa_unload_plugin.dll; do check_dlls "build/tests/$f"; done
     # Mesa's PUBLIC is __declspec(dllexport) on Windows: a program or DLL linking the library also
     # exports those functions (harmless for plug-ins, as with the MinGW archives)
     echo "osmesa_mt_test.exe exports: $(dumpbin -nologo -EXPORTS "$(win build/tests/osmesa_mt_test.exe)" | tr -d '\r' | grep -cE ' (mgl|OSMesa)[A-Za-z]' || true) mgl*/OSMesa* functions"
     run_tests build/tests
+    run_unload_test build/tests
     ;;
 package)
     name=$1
@@ -341,8 +357,9 @@ test-linkflags)
     a=$t/$name
     LINKFLAGS=$(tr -d '\r' < "$a/link-flags.txt")
     build_tests "$t/bin" "$a/osmesa/include" "$a/osmesa/lib" "$a/llvm/lib"
-    for f in osmesa_mt_test osdemo; do check_dlls "$t/bin/$f.exe"; done
+    for f in osmesa_mt_test.exe osdemo.exe osmesa_unload_plugin.dll; do check_dlls "$t/bin/$f"; done
     run_tests "$t/bin"
+    run_unload_test "$t/bin"
     ;;
 *)
     echo "Error: unknown stage $stage" >&2; exit 1;;

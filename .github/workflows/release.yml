@@ -35,7 +35,8 @@ name: release
 #   tag (gh workflow run release.yml --ref TAG), it builds only the platforms missing from the
 #   release and publishes them, as for a tag push.
 # - Pull requests changing this workflow, release/, .github/macports-mesa25.yaml, the patches of the
-#   released Mesa or the piglit patches: build and check everything (piglit included), upload nothing.
+#   released Mesa, the piglit patches or osdemo/ (test programs): build and check everything (piglit
+#   included), upload nothing.
 #   For an osmesa-install.sh change that affects the build, run the workflow by hand on the branch.
 #   (patches/mesa-<version> follows CI_MESA_VERSION.)
 
@@ -45,7 +46,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths: ['.github/workflows/release.yml', '.github/macports-mesa25.yaml', 'release/**', 'patches/piglit-*/**',
-            'patches/mesa-25.0.7/**']
+            'patches/mesa-25.0.7/**', 'osdemo/**']
   workflow_dispatch:
 
 permissions:
