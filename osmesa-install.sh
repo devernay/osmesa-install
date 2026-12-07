@@ -427,6 +427,15 @@ function find_system_llvm() {
 
 # Linker flags to find the dependencies of the LLVM libraries (e.g. libzstd from MacPorts or Homebrew)
 llvmdepldflags=
+# llvm_dep_ldflags LLVM_PREFIX: for the LLVM of MacPorts or Homebrew, the -L of the directory of its
+# dependencies (libzstd, libxml2), which llvm-config --system-libs lists without it
+function llvm_dep_ldflags() {
+    case "$1" in
+        /opt/local/libexec/llvm-*) echo "-L/opt/local/lib";;
+        /opt/homebrew/opt/llvm*|/opt/homebrew/Cellar/llvm*) echo "-L/opt/homebrew/lib";;
+        /usr/local/opt/llvm*|/usr/local/Cellar/llvm*) echo "-L/usr/local/lib";;
+    esac
+}
 
 llvmlibs=
 if [ ! -d "$osmesaprefix" ] || [ ! -w "$osmesaprefix" ]; then
@@ -470,6 +479,10 @@ if [ "$osmesadriver" = 3 ] || [ "$osmesadriver" = 4 ]; then
             echo "* no LLVM in $llvmprefix: building LLVM $llvmversion there"
             buildllvm=1
         fi
+    fi
+    # an existing LLVM given with LLVM_PREFIX (LLVM_SYSTEM=1 sets llvmdepldflags above)
+    if [ "$buildllvm" = 0 ] && [ -z "$llvmdepldflags" ]; then
+        llvmdepldflags=$(llvm_dep_ldflags "$llvmprefix")
     fi
     if [ "$buildllvm" = 1 ]; then
         if [ ! -d "$llvmprefix" ] || [ ! -w "$llvmprefix" ]; then
