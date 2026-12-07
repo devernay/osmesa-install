@@ -890,6 +890,7 @@ echo "* applying patches..."
 #gallivm-apx-ppx-off.patch only for Mesa 25.0.7 (gallivm: x86 APX's PPX feature turned off with LLVM 18 or later, from Mesa 26.3.1)
 #mesa-uniform-shared-contexts.patch only for Mesa 25.0.7 (mesa: uniforms set from several contexts always mark the constants as changed, from Mesa 26.0)
 #mesa-arb-program-delete.patch only for Mesa 25.0.7 (mesa: deleting an ARB assembly program doesn't release GLSL program data, from Mesa 26.0)
+#nir-loop-guess-induction.patch only for Mesa 25.0.7 (nir: the guessed loop trip count uses the induction variable that indexes the array, from Mesa 26.2)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -943,6 +944,7 @@ clang-cl.patch \
 gallivm-apx-ppx-off.patch \
 mesa-uniform-shared-contexts.patch \
 mesa-arb-program-delete.patch \
+nir-loop-guess-induction.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then
