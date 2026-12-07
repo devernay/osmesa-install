@@ -815,6 +815,7 @@ echo "* applying patches..."
 #mesa-memory-info-zero.patch only for Mesa 25.0.7 (mesa: GL_NVX_gpu_memory_info and GL_ATI_meminfo return 0, not garbage, for what the driver doesn't report, from Mesa 26.3)
 #st-draw-base-nir-cache.patch only for Mesa 25.0.7 (mesa/st: the shader cache keeps the base NIR for the draw module, from Mesa 25.3)
 #st-feedback-flat-color.patch only for Mesa 25.0.7 (mesa/st: flat-shaded feedback reports the provoking vertex's colour, from Mesa 26.2)
+#mesa-scissor-bitmap-flush.patch only for Mesa 25.0.7 (mesa: the glBitmap cache is flushed when the scissor box changes, from Mesa 26.2)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -852,6 +853,7 @@ mesa-texture-matrix-enabled.patch \
 mesa-memory-info-zero.patch \
 st-draw-base-nir-cache.patch \
 st-feedback-flat-color.patch \
+mesa-scissor-bitmap-flush.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then

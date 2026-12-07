@@ -1,0 +1,27 @@
+mesa: flush the glBitmap cache when the scissor box changes
+
+Mesa accumulates glBitmap calls in a cache and draws them later. The
+cache was flushed when scissoring was turned on or off, but not when the
+scissor box changed, so bitmaps (e.g. text drawn with glBitmap) were
+clipped to the new scissor box instead of the one in effect when they
+were drawn.
+
+Backport of Mesa 26280cbc234 (MR 41825, Mesa 26.2.0) to 25.0.7: the code
+is the same, only the context differs.
+
+diff --git a/src/mesa/main/scissor.c b/src/mesa/main/scissor.c
+--- a/src/mesa/main/scissor.c
++++ b/src/mesa/main/scissor.c
+@@ -51,6 +51,12 @@ set_scissor_no_notify(struct gl_context *ctx, unsigned idx,
+        height == ctx->Scissor.ScissorArray[idx].Height)
+       return;
+ 
++   /* Flush bitmap cache if needed */
++   struct st_context *st_ctx = st_context(ctx);
++   if (st_ctx && st_ctx->bitmap.cache.empty == GL_FALSE && idx == 0) {
++      st_flush_bitmap_cache(st_ctx);
++   }
++
+    FLUSH_VERTICES(ctx, 0, GL_SCISSOR_BIT);
+    ctx->NewDriverState |= ST_NEW_SCISSOR;
+ 
