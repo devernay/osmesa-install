@@ -894,6 +894,7 @@ echo "* applying patches..."
 #nir-loop-guess-induction.patch only for Mesa 25.0.7 (nir: the guessed loop trip count uses the induction variable that indexes the array, from Mesa 26.2)
 #nir-copy-prop-stale-source.patch only for Mesa 25.0.7 (nir: a write forgets the copies whose source it may overwrite, from Mesa 26.2)
 #llvmpipe-atomic-resource-id.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: resource numbers and texture-write timestamp made atomic; not fixed upstream)
+#draw-stage-flush.patch only for Mesa 25.0.7 and 26.3.1 (draw: the aaline, aapoint and pstipple stages draw the queued primitives before binding their state; softpipe crashed; not fixed upstream)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -951,6 +952,7 @@ mesa-arb-program-delete.patch \
 nir-loop-guess-induction.patch \
 nir-copy-prop-stale-source.patch \
 llvmpipe-atomic-resource-id.patch \
+draw-stage-flush.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then
