@@ -1,0 +1,45 @@
+mesa: clip the blit source before the destination
+
+_mesa_clip_blit() clipped glBlitFramebuffer's rectangles against the
+destination bounds (and scissor) first, then against the source bounds.
+With a source rectangle partly outside the read buffer, that order can
+copy the wrong region (WebGL 2 conformance test
+blitframebuffer-filter-outofbounds). The source is now clipped first.
+
+Backport of Mesa cf8a61a0711 (MR 41718, Mesa 26.2.0) to 25.0.7: the same
+code.
+
+diff --git a/src/mesa/main/image.c b/src/mesa/main/image.c
+--- a/src/mesa/main/image.c
++++ b/src/mesa/main/image.c
+@@ -809,21 +809,21 @@ _mesa_clip_blit(struct gl_context *ctx,
+       return GL_FALSE;
+ 
+    /*
+-    * dest clip
+-    */
+-   clip_right_or_top(srcX0, srcX1, dstX0, dstX1, dstXmax);
+-   clip_right_or_top(srcY0, srcY1, dstY0, dstY1, dstYmax);
+-   clip_left_or_bottom(srcX0, srcX1, dstX0, dstX1, dstXmin);
+-   clip_left_or_bottom(srcY0, srcY1, dstY0, dstY1, dstYmin);
+-
+-   /*
+-    * src clip (just swap src/dst values from above)
++    * src clip
+     */
+    clip_right_or_top(dstX0, dstX1, srcX0, srcX1, srcXmax);
+    clip_right_or_top(dstY0, dstY1, srcY0, srcY1, srcYmax);
+    clip_left_or_bottom(dstX0, dstX1, srcX0, srcX1, srcXmin);
+    clip_left_or_bottom(dstY0, dstY1, srcY0, srcY1, srcYmin);
+ 
++   /*
++    * dest clip (just swap src/dst values from above)
++    */
++   clip_right_or_top(srcX0, srcX1, dstX0, dstX1, dstXmax);
++   clip_right_or_top(srcY0, srcY1, dstY0, dstY1, dstYmax);
++   clip_left_or_bottom(srcX0, srcX1, dstX0, dstX1, dstXmin);
++   clip_left_or_bottom(srcY0, srcY1, dstY0, dstY1, dstYmin);
++
+    /*
+    printf("PostClipX: src: %d .. %d  dst: %d .. %d\n",
+           *srcX0, *srcX1, *dstX0, *dstX1);
