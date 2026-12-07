@@ -1,0 +1,66 @@
+mesa/st: give the draw module the base NIR of a cached shader
+
+Mesa keeps two forms of a linked shader: the base NIR, for its draw
+module (used for GL_FEEDBACK, GL_SELECT and glRasterPos), and the NIR
+optimised for the driver. A shader loaded from the on-disk shader cache
+only had the second, so the draw module was given NIR it may not handle.
+With the shader cache turned on (MESA_SHADER_CACHE_DISABLE=false; it is
+off by default in our builds), feedback, selection and raster position
+with such a shader could fail. The cache now stores both forms (a new
+cache entry layout; a rebuilt library doesn't read older entries).
+
+Backport of Mesa 0e3ec9e82ca (MR 36411, Mesa 25.3.0) to 25.0.7: the code
+is the same, only the context differs.
+
+diff --git a/src/mesa/state_tracker/st_program.c b/src/mesa/state_tracker/st_program.c
+--- a/src/mesa/state_tracker/st_program.c
++++ b/src/mesa/state_tracker/st_program.c
+@@ -639,6 +639,9 @@ get_nir_shader(struct st_context *st, struct gl_program *prog, bool is_draw)
+    if ((!is_draw || !st->ctx->Const.PackedDriverUniformStorage) && prog->nir) {
+       nir_shader *nir = prog->nir;
+ 
++      if (nir->info.stage == MESA_SHADER_VERTEX)
++         assert(prog->base_serialized_nir && prog->base_serialized_nir_size);
++
+       /* The first shader variant takes ownership of NIR, so that there is
+        * no cloning. Additional shader variants are always generated from
+        * serialized NIR to save memory.
+@@ -652,8 +655,7 @@ get_nir_shader(struct st_context *st, struct gl_program *prog, bool is_draw)
+    const struct nir_shader_compiler_options *options =
+       is_draw ? &draw_nir_options : st_get_nir_compiler_options(st, prog->info.stage);
+ 
+-   if (is_draw && st->ctx->Const.PackedDriverUniformStorage &&
+-       (!prog->shader_program || prog->shader_program->data->LinkStatus != LINKING_SKIPPED)) {
++   if (is_draw && st->ctx->Const.PackedDriverUniformStorage) {
+       assert(prog->base_serialized_nir);
+       blob_reader_init(&blob_reader, prog->base_serialized_nir, prog->base_serialized_nir_size);
+    } else {
+diff --git a/src/mesa/state_tracker/st_shader_cache.c b/src/mesa/state_tracker/st_shader_cache.c
+--- a/src/mesa/state_tracker/st_shader_cache.c
++++ b/src/mesa/state_tracker/st_shader_cache.c
+@@ -63,10 +63,15 @@ static void
+ write_nir_to_cache(struct blob *blob, struct gl_program *prog)
+ {
+    st_serialize_nir(prog);
++   if (prog->info.stage == MESA_SHADER_VERTEX)
++      st_serialize_base_nir(prog, prog->nir);
+ 
+    blob_write_intptr(blob, prog->serialized_nir_size);
+    blob_write_bytes(blob, prog->serialized_nir, prog->serialized_nir_size);
+ 
++   blob_write_intptr(blob, prog->base_serialized_nir_size);
++   blob_write_bytes(blob, prog->base_serialized_nir, prog->base_serialized_nir_size);
++
+    copy_blob_to_driver_cache_blob(blob, prog);
+ }
+ 
+@@ -182,6 +187,9 @@ st_deserialise_nir_program(struct gl_context *ctx,
+    prog->serialized_nir_size = blob_read_intptr(&blob_reader);
+    prog->serialized_nir = malloc(prog->serialized_nir_size);
+    blob_copy_bytes(&blob_reader, prog->serialized_nir, prog->serialized_nir_size);
++   prog->base_serialized_nir_size = blob_read_intptr(&blob_reader);
++   prog->base_serialized_nir = malloc(prog->base_serialized_nir_size);
++   blob_copy_bytes(&blob_reader, prog->base_serialized_nir, prog->base_serialized_nir_size);
+    prog->shader_program = shProg;
+ 
+    /* Make sure we don't try to read more data than we wrote. This should
