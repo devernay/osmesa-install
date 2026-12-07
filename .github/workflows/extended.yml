@@ -9,6 +9,10 @@ name: extended
 # Mesa main (OSMESA_VERSION=main, Linux x86_64 only) is a snapshot of Mesa's main branch with the
 # patches of 26.3.1: it is expected to break as Mesa moves on, and shows what the next release
 # needs. Its job is continue-on-error: a failure of its build or tests doesn't fail the run.
+# Weekly rules (https://github.com/NatronGitHub/Natron/issues/2156): the key job records the build
+# key of every run as the weekly-key artifact, with Natron's reusable weekly_key.yml. These builds
+# publish nothing, so the key is only recorded: no job is pinned (each says why), so none skips,
+# and the key's "unchanged" output is not used.
 
 on:
   schedule:
@@ -30,6 +34,19 @@ env:
   CI_RELEASE_LLVM_CACHE_VERSION: v2
 
 jobs:
+  # The build key, recorded on every run (the weekly-key artifact): Natron's weekly_key.yml, pinned
+  # (the same Natron commit in "uses:" and script_ref, updated together). Its only input is this
+  # commit: it covers every file, the patches and the pinned Mesa releases, LLVM, GLU and mesa-demos
+  # versions included (not Mesa main, downloaded at every run), and osmesa-install has no
+  # submodules. No pattern: nothing is published here, so nothing is compared.
+  key:
+    name: Build key
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd
+    with:
+      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd
+      key_inputs: self=${{ github.sha }}
+
+  # Not pinned: the macos-15 runner image (Xcode) and MacPorts
   macos:
     name: macOS (MacPorts), Mesa ${{ matrix.mesa }}
     runs-on: macos-15
@@ -110,6 +127,7 @@ jobs:
         run: bash release/check-install.sh "$HOME/osmesa" build arm64
 
   # Mesa 26.3.1 (opt-in) and main: as release.yml's Linux jobs, without publishing (no piglit gate yet)
+  # Not pinned: the rockylinux:9 image (by tag), dnf, pip, and Mesa main (a new snapshot at every run)
   linux-mesa26:
     name: Linux ${{ matrix.arch }} (Rocky 9, gcc-toolset-14), Mesa ${{ matrix.mesa }}
     runs-on: ${{ matrix.runner }}
@@ -157,6 +175,7 @@ jobs:
           echo "Mesa main $(cat build/mesa-main/VERSION || true): https://gitlab.freedesktop.org/mesa/mesa/-/commit/${c:-unknown}" >> "$GITHUB_STEP_SUMMARY"
 
   # Mesa 26.3.1 (opt-in): as release.yml's MSYS2 UCRT64 job, without publishing
+  # Not pinned: MSYS2's packages
   windows-mesa26:
     name: Windows (MSYS2 UCRT64), Mesa 26.3.1
     runs-on: windows-2025
@@ -217,6 +236,7 @@ jobs:
           ./osmesa_mt_test.exe 8 50 2
 
   # Mesa 26.3.1 (opt-in): as release.yml's MSVC jobs (/MD only), without publishing
+  # Not pinned: the windows-2025 runner's MSVC, and pip
   windows-msvc-mesa26:
     name: Windows x86_64 (MSVC, /MD), Mesa 26.3.1
     runs-on: windows-2025
