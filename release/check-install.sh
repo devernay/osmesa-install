@@ -3,7 +3,11 @@
 # the CI and release builds need it:
 # - mangled: no gl*/glu* functions, only mgl*/mglu*;
 # - zlib (Mesa's shader cache): on macOS and Linux the system's is used and no copy is bundled; on
-#   Windows (no shader cache) it is neither used nor bundled.
+#   Windows (no shader cache) it is neither used nor bundled;
+# - hidden internals (Mesa versions with patches/mesa-<version>/hidden-internals.patch; ELF and
+#   Mach-O, Windows has no symbol visibility): the mgl*/OSMesa* functions have default visibility
+#   in libMangledOSMesa32.a, and nothing else of Mesa's does, so that a program or shared object
+#   linking it exports nothing else of Mesa's.
 # With ARCH, also:
 # - the test programs (the osdemos) are for ARCH; on macOS, so are the libraries (lipo -archs: ARCH
 #   only) and LLVM_PREFIX's libLLVMCore.a, if LLVM_PREFIX is set;
@@ -54,6 +58,34 @@ if [ "$os" = windows ]; then
 else
     [ "$(count "$osmesa" " T ${sym}(inflate|deflate)")" = 0 ] || err "libMangledOSMesa32.a bundles zlib"
     [ "$(count "$osmesa" " U ${sym}inflate\$")" -gt 0 ] || err "libMangledOSMesa32.a doesn't use zlib"
+fi
+
+# hidden internals: the defined, non-local symbols that a shared object linking the library would
+# export ("BIND NAME"); the listing must work and include the mgl* functions
+version=$(sed -n 's/^Version: //p' "$lib/pkgconfig/osmesa.pc")
+if [ -f "$(dirname "$0")/../patches/mesa-$version/hidden-internals.patch" ] && [ "$os" != windows ]; then
+    if [ "$os" = macos ]; then
+        # nm -m: "external" is default visibility, "private external" and "weak external
+        # automatically hidden" are hidden
+        visible=$(nm -m "$osmesa" | awk '!/\(undefined\)/ && / external / &&
+            !/ (private external|weak external automatically hidden) / {
+                print ($(NF-2) == "weak" ? "WEAK" : "GLOBAL"), $NF }' | sort -u) ||
+            err "nm -m can't list the symbols of libMangledOSMesa32.a"
+    else
+        # readelf -sW: Num Value Size Type Bind Vis Ndx Name (PROTECTED symbols are exported too)
+        readelf=$(command -v readelf || command -v llvm-readelf) || err "neither readelf nor llvm-readelf is in PATH"
+        visible=$("$readelf" -sW "$osmesa" | awk '($5 == "GLOBAL" || $5 == "WEAK" || $5 == "UNIQUE") &&
+            $6 != "HIDDEN" && $6 != "INTERNAL" && $7 != "UND" { print $5, $8 }' | sort -u) ||
+            err "$readelf -sW can't list the symbols of libMangledOSMesa32.a"
+    fi
+    [ "$(echo "$visible" | grep -cE "^[A-Z]+ ${sym}mgl[A-Z]" || true)" -gt 1000 ] ||
+        err "the mgl* functions of libMangledOSMesa32.a don't have default visibility"
+    # nothing else of Mesa's: the weak copies of inline functions, vtables and typeinfo from the
+    # C++ standard library and LLVM headers (namespaces std and llvm) are allowed, because they come
+    # from the toolchain, not from Mesa, like the symbols of the static LLVM libraries
+    leaks=$(echo "$visible" | grep -vE "^[A-Z]+ ${sym}(mgl|OSMesa)" |
+        grep -vE "^WEAK ${sym}_Z(Th[nv][0-9_]+)?(T[VIS])?(N|NK)?(St|4llvm)" | awk '{print $2}' || true)
+    [ -z "$leaks" ] || err "libMangledOSMesa32.a defines symbols with default (or protected) visibility: $(echo $leaks)"
 fi
 
 [ -n "$arch" ] || { echo "check-install: the libraries in $lib are OK"; exit 0; }
