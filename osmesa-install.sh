@@ -892,7 +892,7 @@ echo "* applying patches..."
 #mesa-arb-program-delete.patch only for Mesa 25.0.7 (mesa: deleting an ARB assembly program doesn't release GLSL program data, from Mesa 26.0)
 #nir-loop-guess-induction.patch only for Mesa 25.0.7 (nir: the guessed loop trip count uses the induction variable that indexes the array, from Mesa 26.2)
 #nir-copy-prop-stale-source.patch only for Mesa 25.0.7 (nir: a write forgets the copies whose source it may overwrite, from Mesa 26.2)
-#llvmpipe-atomic-resource-id.patch only for Mesa 25.0.7 (llvmpipe: resource numbers and texture-write timestamp made atomic; not fixed upstream)
+#llvmpipe-atomic-resource-id.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: resource numbers and texture-write timestamp made atomic; not fixed upstream)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
