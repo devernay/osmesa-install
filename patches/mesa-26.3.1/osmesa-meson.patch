@@ -1,0 +1,84 @@
+Build the OSMesa frontend again (removed in Mesa 25.1 by 027ccd963b1f,
+"Remove osmesa"): the "osmesa" option, osmesa_lib_name, the summary line,
+the osmesa.h install and the frontend and target subdirectories, as in
+Mesa 25.0.7. The frontend and target files themselves are not in this
+patch: osmesa-install.sh copies them from patches/mesa-26.3.1/osmesa/.
+
+--- a/meson.options
++++ b/meson.options
+@@ -572,6 +572,13 @@
+ )
+ 
+ option(
++  'osmesa',
++  type : 'boolean',
++  value : false,
++  description : 'Build OSmesa.'
++)
++
++option(
+   'glx-direct',
+   type : 'boolean',
+   value : true,
+--- a/meson.build
++++ b/meson.build
+@@ -107,6 +107,7 @@
+ with_aco_tests = get_option('build-aco-tests')
+ with_glx_read_only_text = get_option('glx-read-only-text')
+ with_glx_direct = get_option('glx-direct')
++with_osmesa = get_option('osmesa')
+ with_vulkan_overlay_layer = get_option('vulkan-layers').contains('overlay')
+ with_vulkan_device_select_layer = get_option('vulkan-layers').contains('device-select')
+ with_vulkan_screenshot_layer = get_option('vulkan-layers').contains('screenshot')
+@@ -2247,6 +2248,17 @@
+   pre_args += '-DHAVE_LIBUNWIND'
+ endif
+ 
++if with_osmesa
++  if not with_gallium_swrast
++    error('OSMesa gallium requires gallium softpipe or llvmpipe.')
++  endif
++  if host_machine.system() == 'windows'
++    osmesa_lib_name = 'osmesa'
++  else
++    osmesa_lib_name = 'OSMesa'
++  endif
++endif
++
+ # TODO: symbol mangling
+ 
+ with_wayland_bind_display = with_platform_wayland and get_option('legacy-wayland').contains('bind-wayland-display')
+@@ -2682,6 +2694,7 @@
+     gallium_frontends += 'rusticl'
+   endif
+   gallium_summary += {'Frontends': gallium_frontends}
++  gallium_summary += {'Off-screen rendering (OSMesa)': with_osmesa ? 'lib' + osmesa_lib_name : false}
+   gallium_summary += {'HUD lm-sensors': dep_lmsensors.found()}
+   gallium_summary += {'GFX/Compute': with_gfx_compute}
+ endif
+--- a/include/meson.build
++++ b/include/meson.build
+@@ -77,6 +77,10 @@
+   )
+ endif
+ 
++if with_osmesa
++  install_headers('GL/osmesa.h', subdir : 'GL')
++endif
++
+ if with_dri
+   install_headers('GL/internal/dri_interface.h', subdir : 'GL/internal')
+ endif
+--- a/src/gallium/meson.build
++++ b/src/gallium/meson.build
+@@ -226,6 +226,10 @@
+ if with_dri
+   subdir('frontends/dri')
+   subdir('targets/dri')
++endif
++if with_osmesa
++  subdir('frontends/osmesa')
++  subdir('targets/osmesa')
+ endif
+ if with_platform_haiku
+   subdir('frontends/hgl')
