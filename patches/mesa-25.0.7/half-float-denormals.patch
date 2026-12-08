@@ -1,0 +1,47 @@
+util: convert half-float denormals without denormal floats
+
+_mesa_half_to_float_slow() converted a half float by shifting its bits
+into a float and multiplying by 2^112. For a half-float denormal, the
+shifted value is a float denormal, and when the FPU treats denormals as
+zero, as llvmpipe's rasterizer threads and the draw module set it on x86
+(util_fpstate_set_denorms_to_zero()), the result is 0: the code said
+"the magic mul relies on denorms being available". The slow path is the
+only one where the F16C path isn't compiled in: MSVC, clang-cl, and x86
+without F16C. With MSVC on x86_64, piglit's bptc-float-modes got 0 for
+every half-float denormal of a BC6H texture
+(https://github.com/devernay/osmesa-install/issues/114).
+A zero or denormal half float is now mantissa * 2^-24, which is exact and
+multiplies normal numbers only. Other values are unchanged.
+
+Not fixed upstream (Mesa main has the same code); draft report in
+https://github.com/devernay/osmesa-install/issues/115
+
+diff --git a/src/util/half_float.c b/src/util/half_float.c
+--- a/src/util/half_float.c
++++ b/src/util/half_float.c
+@@ -154,12 +154,20 @@
+    infnan.f = 65536.0f;
+    magic.ui  = 0xef << 23;
+ 
+-   /* Exponent / Mantissa */
+-   f32.ui = (val & 0x7fff) << 13;
++   if ((val & 0x7c00) == 0) {
++      /* Zero or denormal: the magic multiply below would multiply a denormal
++       * float, which becomes 0 when the FPU treats denormals as zero, as
++       * llvmpipe and draw set it (util_fpstate_set_denorms_to_zero()).
++       * mantissa * 2^-24 is exact and multiplies normal numbers only.
++       */
++      f32.f = (float)(val & 0x3ff) * (1.0f / 16777216.0f);
++   } else {
++      /* Exponent / Mantissa */
++      f32.ui = (val & 0x7fff) << 13;
+ 
+-   /* Adjust */
+-   f32.f *= magic.f;
+-   /* XXX: The magic mul relies on denorms being available */
++      /* Adjust */
++      f32.f *= magic.f;
++   }
+ 
+    /* Inf / NaN */
+    if (f32.f >= infnan.f)
