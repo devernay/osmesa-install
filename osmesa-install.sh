@@ -866,6 +866,7 @@ echo "* applying patches..."
 #llvmpipe-pack-saturate.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: saturating packs on every architecture)
 #hidden-internals.patch only for Mesa 25.0.7 and 26.3.1 (glapi's internal globals and Gallium's debug wrappers hidden: never exported by what links OSMesa)
 #osmesa-meson.patch only for Mesa 26.3.1 (build the OSMesa frontend again, removed in Mesa 25.1, see below)
+#tls-no-initial-exec.patch only for Mesa 26.3.1 (glapi's TLS without the initial-exec model: a plug-in linking the static library can be dlopen'ed)
 #llvmpipe-guardband-viewport.patch only for Mesa 25.0.7 (llvmpipe: viewport clipping without the linear rasterizer, from Mesa 26.3)
 #llvmpipe-lerp-round.patch only for Mesa 25.0.7 (gallivm: round unsigned normalized lerps on every architecture, as x86's SSSE3/AVX2 paths do)
 #gallivm-image-ms-bool.patch only for Mesa 25.0.7 (gallivm: a bool, not a pointer, for lp_build_image_function_type(); an error with MSVC, fixed in Mesa 25.2)
@@ -893,6 +894,7 @@ echo "* applying patches..."
 #nir-loop-guess-induction.patch only for Mesa 25.0.7 (nir: the guessed loop trip count uses the induction variable that indexes the array, from Mesa 26.2)
 #nir-copy-prop-stale-source.patch only for Mesa 25.0.7 (nir: a write forgets the copies whose source it may overwrite, from Mesa 26.2)
 #llvmpipe-atomic-resource-id.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: resource numbers and texture-write timestamp made atomic; not fixed upstream)
+#draw-stage-flush.patch only for Mesa 25.0.7 and 26.3.1 (draw: the aaline, aapoint and pstipple stages draw the queued primitives before binding their state; softpipe crashed; not fixed upstream)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -922,6 +924,7 @@ osmesa-configure-ac.patch \
 gallivm_math_h.patch \
 gallium_llvm.patch \
 llvmpipe-pack-saturate.patch \
+tls-no-initial-exec.patch \
 llvmpipe-guardband-viewport.patch \
 llvmpipe-lerp-round.patch \
 gallivm-image-ms-bool.patch \
@@ -949,6 +952,7 @@ mesa-arb-program-delete.patch \
 nir-loop-guess-induction.patch \
 nir-copy-prop-stale-source.patch \
 llvmpipe-atomic-resource-id.patch \
+draw-stage-flush.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then
@@ -1569,6 +1573,16 @@ if [ "$shared" = 1 ]; then
     confopts="${confopts} --disable-static --enable-shared"
 else
     confopts="${confopts} --enable-static --disable-shared"
+    case "$osname" in
+        Darwin|Msys*|MSYS*|MINGW*) ;;
+        *)
+            # libtool compiles a static-only library without -fPIC: make GLU position-independent, as
+            # Mesa's and LLVM's static libraries are, so that it can go into a plug-in (a shared
+            # object) on Linux and the other ELF systems. macOS code is always PIC, and on MinGW
+            # libtool's PIC flag adds -DDLL_EXPORT.
+            confopts="${confopts} --with-pic"
+            ;;
+    esac
 fi
 if [ "$mangled" = 1 ]; then
     confopts="${confopts} \
@@ -1734,6 +1748,22 @@ else
         if [ -n "${GITHUB_ACTIONS:-}" ]; then
             echo "::warning::the multithreaded test failed with Mesa $mesaversion (a known rare crash of Mesa <= 18)"
         fi
+    fi
+fi
+# plug-in test (Linux): osdemo linked into a shared object against the static library, as plug-ins
+# link it, and loaded with dlopen, as hosts load plug-ins (glibc keeps little static TLS for the
+# objects loaded later, so initial-exec TLS in OSMesa can make dlopen fail)
+if [ "$osname" = Linux ] && [ "$shared" = 0 ] && [ "$mesonbuild" = 1 ]; then
+    $CC $CFLAGS -fPIC -I$osmesaprefix/include -I../../src/util $INCLUDES -Dmain=osdemo_main -c -o osdemo_plugin.o osdemo.c
+    $OSDEMO_LD $CFLAGS -shared -o libosdemo_plugin.so osdemo_plugin.o -L$osmesaprefix/lib $LIBS32 $llvmlibs
+    $CC $CFLAGS -o dlopen_test "$srcdir/osdemo/dlopen_test.c" -ldl
+    ./dlopen_test ./libosdemo_plugin.so osdemo_main image_plugin.tga
+    # the whole static GLU linked into a shared object: fails if GLU isn't position-independent code
+    # (the plug-in above only uses GLU's quadrics, which link either way)
+    if [ "$mangled" = 1 ]; then glulib=libMangledGLU.a; else glulib=libGLU.a; fi
+    if ! $CC $CFLAGS -shared -o libglu_pic_test.so -Wl,--whole-archive "$osmesaprefix/lib/$glulib" -Wl,--no-whole-archive; then
+        echo "Error: $osmesaprefix/lib/$glulib can't be linked into a shared object: it is not position-independent code"
+        exit 1
     fi
 fi
 set +x

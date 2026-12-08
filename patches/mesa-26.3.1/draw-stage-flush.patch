@@ -1,0 +1,51 @@
+draw: aaline and aapoint flush the queued primitives first
+
+aaline_first_line() and aapoint_first_point() bind the stage's fragment
+shader and a rasterizer state without culling or unfilled mode with
+suspend_flushing set, so the driver's bind functions don't flush the
+draw pipeline. The primitives that the next stages (vbuf) had already
+queued with the driver's state were then drawn with the new state, and
+vbuf didn't tell the driver about it: with glPolygonMode(GL_FILL) on one
+face and GL_LINE on the other plus GL_LINE_SMOOTH, the line's triangles
+were appended to the filled triangles already in the vertex buffer,
+without a new set_primitive(). softpipe, whose bind_fs_state() sets
+fs_variant to NULL until sp_setup_prepare() validates it, then crashed
+in setup_tri_coefficients() (piglit's polygon-mode-facing -fbo, every
+run). aapoint (GL_POINT with GL_POINT_SMOOTH on one face) can do the
+same.
+
+Flush the next stages first, as a state change outside the pipeline
+does.
+
+--- a/src/gallium/auxiliary/draw/draw_pipe_aaline.c
++++ b/src/gallium/auxiliary/draw/draw_pipe_aaline.c
+@@ -517,6 +517,13 @@
+       debug_printf("aa lines without half pixel center may be wrong\n");
+ 
+    /*
++    * Draw the primitives already queued in the next stages first: they use the
++    * driver's fragment shader and rasterizer state, which we replace below
++    * without a flush (suspend_flushing).
++    */
++   stage->next->flush(stage->next, 0);
++
++   /*
+     * Bind (generate) our fragprog
+     */
+    if (!bind_aaline_fragment_shader(aaline)) {
+--- a/src/gallium/auxiliary/draw/draw_pipe_aapoint.c
++++ b/src/gallium/auxiliary/draw/draw_pipe_aapoint.c
+@@ -584,6 +584,13 @@
+       aapoint->radius = 0.5f * draw->rasterizer->point_size;
+ 
+    /*
++    * Draw the primitives already queued in the next stages first: they use the
++    * driver's fragment shader and rasterizer state, which we replace below
++    * without a flush (suspend_flushing).
++    */
++   stage->next->flush(stage->next, 0);
++
++   /*
+     * Bind (generate) our fragprog.
+     */
+    bind_aapoint_fragment_shader(aapoint);
