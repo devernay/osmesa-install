@@ -106,12 +106,16 @@ build_tests() {
     cl -nologo -O2 $crtflag -D_USE_MATH_DEFINES -DUSE_MGL_NAMESPACE -I"$(win "$inc")" \
         "$(win "$repo/osdemo/osdemo.c")" -Fo"$(win "$dir/osdemo.obj")" -Fe"$(win "$dir/osdemo.exe")" \
         -link -WX $lp $LINKFLAGS
+    # with a PDB, which names the public functions of Mesa and LLVM in run-with-hang-dump.sh's
+    # stacks (the other link options are those the linker uses without -DEBUG)
+    local pdbflags="-DEBUG -INCREMENTAL:NO -OPT:REF -OPT:ICF"
     # shellcheck disable=SC2086
     cl -nologo -O2 $crtflag -LD -DMANGLED -DOSMESA_UNLOAD_PLUGIN -I"$(win "$inc")" \
         "$(win "$repo/osdemo/osmesa_unload_test.c")" -Fo"$(win "$dir/osmesa_unload_plugin.obj")" \
-        -Fe"$(win "$dir/osmesa_unload_plugin.dll")" -link -WX $lp $LINKFLAGS
+        -Fe"$(win "$dir/osmesa_unload_plugin.dll")" -link -WX $pdbflags $lp $LINKFLAGS
+    # shellcheck disable=SC2086
     cl -nologo -O2 $crtflag "$(win "$repo/osdemo/osmesa_unload_test.c")" -Fo"$(win "$dir/osmesa_unload_test.obj")" \
-        -Fe"$(win "$dir/osmesa_unload_test.exe")" -link -WX
+        -Fe"$(win "$dir/osmesa_unload_test.exe")" -link -WX $pdbflags
 }
 
 # run_tests DIR: the multithreaded test (softpipe, llvmpipe, mixed; 8 and 32 threads) and osdemo
@@ -124,11 +128,10 @@ run_tests() {
 
 # run_unload_test DIR: the plug-in DLL of build_tests loaded, rendered with and unloaded, 20 times
 # with softpipe, then 20 times with both drivers (osdemo/osmesa_unload_test.c). Its watchdog doesn't
-# cover the process's exit: timeout does (Git Bash's coreutils one, not Windows' timeout.exe), when
-# its signal ends the program; a hang at exit once ignored it, so the workflow steps have their own.
+# cover the process's exit: release/run-with-hang-dump.sh does, and prints its threads' stacks if it
+# hangs (the workflow steps also have their own timeout).
 run_unload_test() {
-    timeout --version >/dev/null || { echo "::error::no coreutils timeout in PATH"; exit 1; }
-    timeout -s TERM 600 "$1/osmesa_unload_test.exe" "$(win "$1/osmesa_unload_plugin.dll")" 20 60
+    bash "$repo/release/run-with-hang-dump.sh" 600 "$1/osmesa_unload_test.exe" "$(win "$1/osmesa_unload_plugin.dll")" 20 60
 }
 
 case "$stage" in
@@ -319,6 +322,18 @@ check)
     echo "osmesa_mt_test.exe exports: $(dumpbin -nologo -EXPORTS "$(win build/tests/osmesa_mt_test.exe)" | tr -d '\r' | grep -cE ' (mgl|OSMesa)[A-Za-z]' || true) mgl*/OSMesa* functions"
     run_tests build/tests
     run_unload_test build/tests
+    # run-with-hang-dump.sh, on a program that waits: exit status 124, its stacks, and a minidump
+    st=0
+    HANG_DUMP_DIR=build/tests/hang-selftest HANG_DUMP_COPY=0 bash release/run-with-hang-dump.sh 5 \
+        "$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/PING.EXE" -n 600 127.0.0.1 > build/tests/hang-selftest.txt 2>&1 || st=$?
+    echo "::group::run-with-hang-dump.sh on a waiting ping"; cat build/tests/hang-selftest.txt; echo "::endgroup::"
+    [ "$st" = 124 ] || { echo "::error::run-with-hang-dump.sh exited with $st on a waiting program"; exit 1; }
+    dmp=
+    for f in build/tests/hang-selftest/*.dmp; do [ -s "$f" ] && dmp=$f; done
+    frames=$(grep -ci 'PING!' build/tests/hang-selftest.txt || true)
+    [ -n "$dmp" ] && [ "$frames" -gt 0 ] && grep -q 'Dump successfully written' build/tests/hang-selftest.txt ||
+        { echo "::error::run-with-hang-dump.sh gave no stacks or no minidump"; exit 1; }
+    echo "run-with-hang-dump.sh on a waiting ping: exit status 124, $frames PING frames, a $(wc -c < "$dmp" | tr -d ' ')-byte minidump"
     ;;
 package)
     name=$1

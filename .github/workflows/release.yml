@@ -431,7 +431,7 @@ jobs:
           tar tJf "out/$NAME.tar.xz" | sed -n 1,40p
       # -static, as the plug-ins link
       - name: Test the archive with its link-flags.txt
-        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
+        timeout-minutes: 20 # a backstop: run-with-hang-dump.sh ends a hung osmesa_unload_test
         if: steps.published.outputs.published != 'true'
         run: bash release/test-linkflags.sh "out/$NAME.tar.xz" ${{ matrix.cc }} ${{ matrix.cxx }} -static
       - uses: actions/upload-artifact@v6
@@ -440,6 +440,14 @@ jobs:
           name: ${{ env.NAME }}
           path: out/${{ env.NAME }}.tar.xz
           if-no-files-found: error
+      - name: Upload the hang dumps (release/run-with-hang-dump.sh)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hang-dumps-${{ github.job }}-${{ strategy.job-index }}
+          path: hang-dumps
+          if-no-files-found: ignore
+          overwrite: true # a re-run of the job
 
   osmesa-windows-msvc:
     name: OSMesa, Windows ${{ matrix.arch }} (MSVC, /${{ matrix.crt == 'mt' && 'MT' || 'MD' }})
@@ -494,7 +502,7 @@ jobs:
         if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh osmesa
       - name: Check the libraries and run the test programs
-        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
+        timeout-minutes: 20 # a backstop: run-with-hang-dump.sh ends a hung osmesa_unload_test
         if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh check
       - name: Package
@@ -504,7 +512,7 @@ jobs:
         if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh test-cmake "$NAME"
       - name: Test the archive with its link-flags.txt (cl)
-        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
+        timeout-minutes: 20 # a backstop: run-with-hang-dump.sh ends a hung osmesa_unload_test
         if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh test-linkflags "$NAME"
       - uses: actions/upload-artifact@v6
@@ -513,6 +521,14 @@ jobs:
           name: ${{ env.NAME }}
           path: out/${{ env.NAME }}.tar.xz
           if-no-files-found: error
+      - name: Upload the hang dumps (release/run-with-hang-dump.sh)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hang-dumps-${{ github.job }}-${{ strategy.job-index }}
+          path: hang-dumps
+          if-no-files-found: ignore
+          overwrite: true # a re-run of the job
 
   osmesa-linux:
     name: OSMesa, Linux ${{ matrix.arch }} (Rocky 9, gcc-toolset-14)

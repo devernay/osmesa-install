@@ -271,15 +271,23 @@ jobs:
       - name: Build OSMesa and GLU
         run: bash release/windows-msvc-build.sh osmesa
       - name: Check the libraries and run the test programs
-        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
+        timeout-minutes: 20 # a backstop: run-with-hang-dump.sh ends a hung osmesa_unload_test
         run: bash release/windows-msvc-build.sh check
       - name: Package (not published)
         run: bash release/windows-msvc-build.sh package "$NAME"
       - name: Test the archive with CMake
         run: bash release/windows-msvc-build.sh test-cmake "$NAME"
       - name: Test the archive with its link-flags.txt (cl)
-        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
+        timeout-minutes: 20 # a backstop: run-with-hang-dump.sh ends a hung osmesa_unload_test
         run: bash release/windows-msvc-build.sh test-linkflags "$NAME"
+      - name: Upload the hang dumps (release/run-with-hang-dump.sh)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hang-dumps-${{ github.job }}-${{ strategy.job-index }}
+          path: hang-dumps
+          if-no-files-found: ignore
+          overwrite: true # a re-run of the job
 
   # Mesa 25.0.7 built with Visual Studio's clang-cl instead of cl (release/windows-msvc-build.sh,
   # MSVC_CC=clang-cl), against release.yml's /MT LLVM (cl): built and tested, not packaged
@@ -326,5 +334,13 @@ jobs:
           clang-cl --version
           bash release/windows-msvc-build.sh osmesa
       - name: Check the libraries and run the test programs
-        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
+        timeout-minutes: 20 # a backstop: run-with-hang-dump.sh ends a hung osmesa_unload_test
         run: bash release/windows-msvc-build.sh check
+      - name: Upload the hang dumps (release/run-with-hang-dump.sh)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hang-dumps-${{ github.job }}-${{ strategy.job-index }}
+          path: hang-dumps
+          if-no-files-found: ignore
+          overwrite: true # a re-run of the job
