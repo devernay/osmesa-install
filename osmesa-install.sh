@@ -1761,7 +1761,9 @@ if [ "$osname" = Linux ] && [ "$shared" = 0 ] && [ "$mesonbuild" = 1 ]; then
     # the whole static GLU linked into a shared object: fails if GLU isn't position-independent code
     # (the plug-in above only uses GLU's quadrics, which link either way)
     if [ "$mangled" = 1 ]; then glulib=libMangledGLU.a; else glulib=libGLU.a; fi
-    if ! $CC $CFLAGS -shared -o libglu_pic_test.so -Wl,--whole-archive "$osmesaprefix/lib/$glulib" -Wl,--no-whole-archive; then
+    # (only if the static GLU is in the prefix: with BUILD_GLU=0 and MANGLED=0, -lGLU can be the system's)
+    if [ -f "$osmesaprefix/lib/$glulib" ] &&
+        ! $CC $CFLAGS -shared -o libglu_pic_test.so -Wl,--whole-archive "$osmesaprefix/lib/$glulib" -Wl,--no-whole-archive; then
         echo "Error: $osmesaprefix/lib/$glulib can't be linked into a shared object: it is not position-independent code"
         exit 1
     fi
