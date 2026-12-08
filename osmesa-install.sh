@@ -896,6 +896,7 @@ echo "* applying patches..."
 #llvmpipe-atomic-resource-id.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: resource numbers and texture-write timestamp made atomic; not fixed upstream)
 #draw-stage-flush.patch only for Mesa 25.0.7 and 26.3.1 (draw: the aaline, aapoint and pstipple stages draw the queued primitives before binding their state; softpipe crashed; not fixed upstream)
 #half-float-denormals.patch only for Mesa 25.0.7 and 26.3.1 (util: half-float denormals converted without denormal floats, which became 0 with denormals-are-zero; seen with MSVC on x86_64; not fixed upstream)
+#osmesa-flush-in-begin-end.patch only for Mesa 25.0.7 and 26.3.1 (mesa: on Windows, glFlush between glBegin and glEnd is an error, as elsewhere; the no-op was for opengl32.dll, which OSMesa isn't loaded through)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -955,6 +956,7 @@ nir-copy-prop-stale-source.patch \
 llvmpipe-atomic-resource-id.patch \
 draw-stage-flush.patch \
 half-float-denormals.patch \
+osmesa-flush-in-begin-end.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then

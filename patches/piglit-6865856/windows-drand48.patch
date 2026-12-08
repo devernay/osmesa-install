@@ -1,0 +1,121 @@
+Three tests that set random state (arb_vertex_program-matrix-property-bindings,
+arb_vertex_program-property-bindings, glsl-1.10-built-in-matrix-state) use drand48() except on
+Windows, which has none, where they use rand() / RAND_MAX (15 bits) instead. With that sequence
+and their seed (17), the random modelview-projection matrix has a condition number of about 735
+(43 with drand48's), so its inverse, computed by the test and by the driver in single precision,
+can differ by about 3.5e-3, near the tests' absolute tolerance of 1/256: the inverse and
+inverse-transpose MVP checks failed on Windows with llvmpipe (Mesa's Windows CI lists them as
+expected failures with d3d12), as did state.fog.params, whose 1/(end - start) comes from the
+same values. Give Windows the drand48() sequence (a 48-bit linear congruential generator, the
+same values as glibc's and macOS's), so that the tests get the same values everywhere.
+(built-in-uniform-state.c has the same rand() fallback, and passes either way.)
+Not yet reported upstream; draft in https://github.com/devernay/osmesa-install/issues/116
+
+diff --git a/tests/spec/arb_vertex_program/matrix-property-bindings.c b/tests/spec/arb_vertex_program/matrix-property-bindings.c
+index c47a464..f34a09d 100644
+--- a/tests/spec/arb_vertex_program/matrix-property-bindings.c
++++ b/tests/spec/arb_vertex_program/matrix-property-bindings.c
+@@ -41,8 +41,29 @@ PIGLIT_GL_TEST_CONFIG_BEGIN
+ PIGLIT_GL_TEST_CONFIG_END
+ 
+ #ifdef _WIN32
+-#define SRAND(x) srand(x)
+-#define DRAND() ((float)rand() / RAND_MAX)
++/* drand48(), which Windows doesn't have, so that the test gets the same
++ * values as elsewhere: with rand()'s values, some of the random matrices
++ * are ill-conditioned enough that their inverses, computed by the test and
++ * by the driver in single precision, differ by more than the tolerance.
++ */
++static uint64_t drand48_state;
++
++static void
++srand48_win(long seed)
++{
++	drand48_state = ((uint64_t)seed << 16) | 0x330e;
++}
++
++static double
++drand48_win(void)
++{
++	drand48_state = (0x5deece66dull * drand48_state + 0xb) &
++			0xffffffffffffull;
++	return (double)drand48_state / 281474976710656.0;
++}
++
++#define SRAND(x) srand48_win(x)
++#define DRAND() drand48_win()
+ #else
+ #define SRAND(x) srand48(x)
+ #define DRAND() drand48()
+diff --git a/tests/spec/arb_vertex_program/property-bindings.c b/tests/spec/arb_vertex_program/property-bindings.c
+index f9d0c94..4f4a7a6 100644
+--- a/tests/spec/arb_vertex_program/property-bindings.c
++++ b/tests/spec/arb_vertex_program/property-bindings.c
+@@ -41,8 +41,29 @@ PIGLIT_GL_TEST_CONFIG_BEGIN
+ PIGLIT_GL_TEST_CONFIG_END
+ 
+ #ifdef _WIN32
+-#define SRAND(x) srand(x)
+-#define DRAND() ((float)rand() / RAND_MAX)
++/* drand48(), which Windows doesn't have, so that the test gets the same
++ * values as elsewhere: with rand()'s values, some of the random matrices
++ * are ill-conditioned enough that their inverses, computed by the test and
++ * by the driver in single precision, differ by more than the tolerance.
++ */
++static uint64_t drand48_state;
++
++static void
++srand48_win(long seed)
++{
++	drand48_state = ((uint64_t)seed << 16) | 0x330e;
++}
++
++static double
++drand48_win(void)
++{
++	drand48_state = (0x5deece66dull * drand48_state + 0xb) &
++			0xffffffffffffull;
++	return (double)drand48_state / 281474976710656.0;
++}
++
++#define SRAND(x) srand48_win(x)
++#define DRAND() drand48_win()
+ #else
+ #define SRAND(x) srand48(x)
+ #define DRAND() drand48()
+diff --git a/tests/spec/glsl-1.10/execution/built-in-matrix-state.c b/tests/spec/glsl-1.10/execution/built-in-matrix-state.c
+index ba5c2a8..ba2cd06 100644
+--- a/tests/spec/glsl-1.10/execution/built-in-matrix-state.c
++++ b/tests/spec/glsl-1.10/execution/built-in-matrix-state.c
+@@ -40,8 +40,29 @@ PIGLIT_GL_TEST_CONFIG_BEGIN
+ PIGLIT_GL_TEST_CONFIG_END
+ 
+ #ifdef _WIN32
+-#define SRAND(x) srand(x)
+-#define DRAND() ((float)rand() / RAND_MAX)
++/* drand48(), which Windows doesn't have, so that the test gets the same
++ * values as elsewhere: with rand()'s values, some of the random matrices
++ * are ill-conditioned enough that their inverses, computed by the test and
++ * by the driver in single precision, differ by more than the tolerance.
++ */
++static uint64_t drand48_state;
++
++static void
++srand48_win(long seed)
++{
++	drand48_state = ((uint64_t)seed << 16) | 0x330e;
++}
++
++static double
++drand48_win(void)
++{
++	drand48_state = (0x5deece66dull * drand48_state + 0xb) &
++			0xffffffffffffull;
++	return (double)drand48_state / 281474976710656.0;
++}
++
++#define SRAND(x) srand48_win(x)
++#define DRAND() drand48_win()
+ #else
+ #define SRAND(x) srand48(x)
+ #define DRAND() drand48()
