@@ -1,0 +1,76 @@
+diff --git a/src/gallium/frontends/wgl/stw_device.c b/src/gallium/frontends/wgl/stw_device.c
+index dae1f8d..82e4ea4 100644
+--- a/src/gallium/frontends/wgl/stw_device.c
++++ b/src/gallium/frontends/wgl/stw_device.c
+@@ -26,6 +26,7 @@
+  **************************************************************************/
+ 
+ #include "state_tracker/st_context.h"
++#include "main/context.h"
+ 
+ #include <windows.h>
+ 
+@@ -299,6 +300,11 @@ DrvSetCallbackProcs(INT nProcs, PROC *pProcs)
+    size = MIN2(nProcs * sizeof *pProcs, sizeof stw_dev->callbacks);
+    memcpy(&stw_dev->callbacks, pProcs, size);
+ 
++   /* Microsoft's opengl32.dll loaded us as an ICD: it calls glFlush from
++    * wglGetProcAddress(), which may happen between glBegin/End()
++    */
++   _mesa_flush_in_begin_end_is_nop = true;
++
+    return;
+ }
+ 
+diff --git a/src/mesa/main/context.c b/src/mesa/main/context.c
+index f608580..06e91a3 100644
+--- a/src/mesa/main/context.c
++++ b/src/mesa/main/context.c
+@@ -756,6 +756,8 @@ _mesa_noop_entrypoint(const char *name)
+  * Special no-op glFlush, see below.
+  */
+ #if defined(_WIN32)
++bool _mesa_flush_in_begin_end_is_nop = false;
++
+ static void GLAPIENTRY
+ nop_glFlush(void)
+ {
+@@ -807,7 +809,7 @@ _mesa_alloc_dispatch_table(bool glthread)
+    struct _glapi_table *table = _mesa_new_nop_table(glthread);
+ 
+ #if defined(_WIN32)
+-   if (table) {
++   if (table && _mesa_flush_in_begin_end_is_nop) {
+       /* This is a special case for Windows in the event that
+        * wglGetProcAddress is called between glBegin/End().
+        *
+@@ -823,6 +825,11 @@ _mesa_alloc_dispatch_table(bool glthread)
+        * This raises GL_INVALID_OPERATION and an assert(glGetError()==0)
+        * will fail causing the test to fail.  By suppressing the error, the
+        * assertion passes and the test continues.
++       *
++       * Only when Mesa is loaded as an ICD by Microsoft's opengl32.dll
++       * (the WGL frontend sets _mesa_flush_in_begin_end_is_nop then):
++       * elsewhere glFlush between glBegin/End() is an error, as the GL
++       * specification requires.
+        */
+       SET_Flush(table, nop_glFlush);
+    }
+diff --git a/src/mesa/main/context.h b/src/mesa/main/context.h
+index 8bc585c..145dd69 100644
+--- a/src/mesa/main/context.h
++++ b/src/mesa/main/context.h
+@@ -82,6 +82,13 @@ _mesa_initialize_context( struct gl_context *ctx,
+ extern struct _glapi_table *
+ _mesa_alloc_dispatch_table(bool glthread);
+ 
++#if defined(_WIN32)
++/* glFlush between glBegin/End() is a no-op without an error, for
++ * Microsoft's opengl32.dll, which calls it from wglGetProcAddress()
++ */
++extern bool _mesa_flush_in_begin_end_is_nop;
++#endif
++
+ extern void
+ _mesa_init_dispatch(struct gl_context *ctx);
+ 

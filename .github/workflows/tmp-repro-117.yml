@@ -1,0 +1,62 @@
+name: tmp-repro-117
+# Temporary ([do not merge] repro of #117): Mesa main with MSVC (softpipe, WGL), with and without
+# repro-117/fix.diff, and repro-117/wgl_flush_begin_end.c against Mesa's opengl32.dll.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  repro:
+    if: github.head_ref == 'repro-117'
+    name: Mesa main ${{ matrix.variant }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [unpatched, patched]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: |
+          python -m pip install --quiet meson ninja mako pyyaml packaging
+          choco install -y --no-progress winflexbison3 > /dev/null
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Mesa main at eaba7297bfab
+        run: |
+          git init -q mesa && cd mesa
+          for i in 1 2 3; do git fetch -q --depth 1 https://gitlab.freedesktop.org/mesa/mesa.git eaba7297bfabd8130552013dcd91006ceedc6f72 && break; sleep 60; done
+          git checkout -q FETCH_HEAD
+          if [ "${{ matrix.variant }}" = patched ]; then git apply -v ../repro-117/fix.diff; fi
+          git diff --stat
+      - name: Build (softpipe, WGL, no LLVM)
+        run: |
+          # Git's /usr/bin/link comes before MSVC's link.exe in Git Bash's PATH
+          export PATH="$(dirname "$(command -v cl)"):$PATH"
+          cd mesa
+          export MSYS_NO_PATHCONV=1
+          meson setup build -Dbuildtype=release -Db_vscrt=md -Dplatforms=windows -Dgallium-drivers=softpipe \
+            -Dllvm=disabled -Dvulkan-drivers= -Degl=disabled -Dgles1=disabled -Dgles2=disabled -Dglx=disabled \
+            -Dzlib=disabled -Dshader-cache=disabled -Dmicrosoft-clc=disabled -Dspirv-to-dxil=false > ../setup.log 2>&1 \
+            || { tail -n 60 ../setup.log; exit 1; }
+          ninja -C build > ../build.log 2>&1 || { grep -n -B2 -A12 'error' ../build.log | head -150; exit 1; }
+          find build -name 'opengl32.dll' -o -name 'libgallium_wgl.dll'
+      - name: Repro
+        run: |
+          export PATH="$(dirname "$(command -v cl)"):$PATH"
+          mkdir -p t && cd t
+          cl -nologo ../repro-117/wgl_flush_begin_end.c opengl32.lib gdi32.lib user32.lib
+          cp $(find ../mesa/build -name opengl32.dll) $(find ../mesa/build -name libgallium_wgl.dll) .
+          set +e
+          GALLIUM_DRIVER=softpipe ./wgl_flush_begin_end.exe; st=$?
+          echo "exit status $st"
+          if [ "${{ matrix.variant }}" = patched ]; then [ $st = 0 ]; else [ $st = 1 ]; fi
