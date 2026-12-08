@@ -2,8 +2,10 @@
 # Run piglit (Mesa's OpenGL test suite) on a release archive, with piglit's OSMesa framework
 # (patches/piglit-<commit>/), and compare the results with Mesa's llvmpipe CI expectations, so that
 # only new failures count. Run from the repository's root, on Linux (as root in a rockylinux:9
-# container: "deps" installs what it needs) or on macOS (MacPorts' cmake, libpng and a python3
-# with mako and numpy, given with PYTHON):
+# container: "deps" installs what it needs), on macOS (MacPorts' cmake, libpng and a python3
+# with mako and numpy, given with PYTHON), or on Windows, for the MSVC archives (Git Bash, with cl,
+# link and ninja in PATH, as in release/windows-msvc-build.sh; "deps" installs mako and numpy with
+# pip):
 #
 #   release/piglit.sh deps                 install the tools to build and run piglit
 #   release/piglit.sh fetch                clone piglit at PIGLIT_COMMIT in $WORK/piglit, and patch it
@@ -26,6 +28,9 @@
 # PIGLIT_MESA (25.0.7), PROFILE (llvmpipe_gl), JOBS (4: tests run in parallel), MKJOBS (4),
 # TIMEOUT (300 s per test), GALLIUM_DRIVER (llvmpipe; or softpipe), PYTHON (python3: runs piglit
 # and piglit-compare.py), CMAKE_PREFIX_PATH (/opt/local on macOS, for libpng).
+# Windows only: MSVC_ARCH (x86_64 or aarch64, the archive's; by default that of the Visual Studio
+# environment, VSCMD_ARG_TGT_ARCH: Git Bash's uname says x86_64 on ARM64 too), MSVC_CRT (md or mt,
+# the archive's CRT, which piglit is built with). WORK defaults to /tmp/piglit-work there.
 # "local" only: CONTAINER (podman), IMAGE (docker.io/library/rockylinux:9), PLATFORM (the host's:
 # linux/arm64 or linux/amd64), CPUS (4), MEMORY_GB (6).
 
@@ -43,14 +48,15 @@ case "$MESA_VERSION" in
 25.0.7)
     PIGLIT_COMMIT=68658566da1c9cd6a378b5ca36999617e26440e7
     PIGLIT_PATCHES="osmesa-framework.patch disable-vs_in.patch numpy2-reshape.patch
-    htobe32-fallback.patch sample-mask-simple-percent.patch program-binary-formats-skip.patch"
+    htobe32-fallback.patch sample-mask-simple-percent.patch program-binary-formats-skip.patch
+    windows-drand48.patch"
     MESA_SHA256=592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6
     GL_VERSION=4.5;;
 26.3.1)
     # (this piglit has the numpy 2 fix)
     PIGLIT_COMMIT=c25575c9bfc82d48d6895af98eea5d9ed01f23f8
     PIGLIT_PATCHES="osmesa-framework.patch disable-vs_in.patch htobe32-fallback.patch
-    sample-mask-simple-percent.patch program-binary-formats-skip.patch"
+    sample-mask-simple-percent.patch program-binary-formats-skip.patch windows-drand48.patch"
     MESA_SHA256=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
     GL_VERSION=4.6;;
 *) echo "Error: PIGLIT_MESA=$MESA_VERSION: only 25.0.7 and 26.3.1 are supported" >&2; exit 1;;
@@ -71,6 +77,13 @@ TIMEOUT=${TIMEOUT:-300} # GitHub's 4-CPU runners: a few tests take more than 2 m
 export GALLIUM_DRIVER=${GALLIUM_DRIVER:-llvmpipe}
 PYTHON=${PYTHON:-python3}
 osname=$(uname)
+case "$osname" in MINGW*|MSYS*)
+    osname=Windows
+    # Git's /usr/bin/link (coreutils) comes before MSVC's link.exe in Git Bash's PATH
+    if command -v cl >/dev/null; then PATH="$(dirname "$(command -v cl)"):$PATH"; fi;;
+esac
+# a path for the native Windows programs that don't get it converted (in arguments like -OUT:PATH)
+win() { if [ "$osname" = Windows ]; then cygpath -m "$1"; else echo "$1"; fi; }
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
 toolset() {
@@ -102,6 +115,11 @@ archive_dir() {
 }
 
 do_deps() {
+    if [ "$osname" = Windows ]; then
+        # cmake and git are on the runners, ninja comes with release/windows-msvc-build.sh deps
+        "$PYTHON" -m pip install --quiet mako numpy
+        return 0
+    fi
     dnf install -y dnf-plugins-core epel-release
     dnf config-manager --set-enabled crb
     # piglit: cmake, python3 with mako and numpy, libpng (to write images), git to fetch it
@@ -140,13 +158,30 @@ do_fetch() {
 build_osmesa_lib() {
     local d=$1 out=$2 lib l libs f
     lib=
-    for l in libMangledOSMesa32.a libOSMesa32.a libOSMesa.a; do
+    for l in libMangledOSMesa32.a libOSMesa32.a libOSMesa.a MangledOSMesa32.lib OSMesa32.lib OSMesa.lib; do
         if [ -f "$d/osmesa/lib/$l" ]; then lib=$l; break; fi
     done
     [ -n "$lib" ] || die "no OSMesa static library in $d/osmesa/lib"
     # link-flags.txt: -lMangledGLU -lMangledOSMesa32 -lLLVM... and the system libraries; no GLU
-    libs=$(sed -e 's/-lMangledGLU //' -e 's/-lGLU //' "$d/link-flags.txt")
+    libs=$(sed -e 's/-lMangledGLU //' -e 's/-lGLU //' -e 's/^MangledGLU.lib //' -e 's/^GLU.lib //' \
+        "$d/link-flags.txt" | tr -d '\r')
     mkdir -p "$(dirname "$out")"
+    if [ "$osname" = Windows ]; then
+        command -v cl >/dev/null || die "cl not in PATH: run from the Visual Studio environment (vcvars, or ilammy/msvc-dev-cmd)"
+        # a DLL that exports the OSMesa functions piglit calls, and its import library (out with
+        # .lib), which the tests link. link-flags.txt names libraries only (-LIBPATH: finds them).
+        local def=${out%.dll}.def
+        printf '%s\n' "LIBRARY $(basename "$out")" EXPORTS OSMesaCreateContextAttribs OSMesaMakeCurrent \
+            OSMesaDestroyContext OSMesaGetProcAddress OSMesaPixelStore > "$def"
+        # shellcheck disable=SC2086 # word splitting of the flags is intended
+        link -nologo -DLL -OUT:"$(win "$out")" -IMPLIB:"$(win "${out%.dll}.lib")" -DEF:"$(win "$def")" \
+            -LIBPATH:"$(win "$d/osmesa/lib")" -LIBPATH:"$(win "$d/llvm/lib")" $libs
+        f=$(dumpbin -nologo -exports "$(win "$out")" | tr -d '\r')
+        # (the rows of the exports table: ordinal, hint, RVA, name)
+        echo "$out ($lib): $(echo "$f" | grep -cE '^ +[0-9]+ +[0-9A-F]+ +[0-9A-F]+ OSMesa[A-Z]' || true)" \
+            "OSMesa functions exported"
+        return 0
+    fi
     if [ "$osname" = Darwin ]; then
         # a dylib named by its absolute path (the tests find it without rpath); symbols have a
         # leading underscore; undefined symbols are errors by default
@@ -170,7 +205,7 @@ build_osmesa_lib() {
 }
 
 do_build() {
-    local d p=$PIGLIT lib ext=so prefixpath cxxflags
+    local d p=$PIGLIT lib linklib ext=so prefixpath cxxflags winflags=()
     [ $# -ge 1 ] || usage
     toolset
     d=$(archive_dir "$1")
@@ -179,7 +214,17 @@ do_build() {
     [ -d "$p" ] || do_fetch
     [ "$osname" != Darwin ] || ext=dylib
     lib=$WORK/lib/libOSMesaPiglit.$ext
+    if [ "$osname" = Windows ]; then
+        lib=$WORK/lib/OSMesaPiglit.dll
+        # cl and Ninja, with the archive's CRT; no WGL tests (PIGLIT_USE_OSMESA excludes them)
+        local crt=MultiThreadedDLL
+        [ "${MSVC_CRT:-md}" != mt ] || crt=MultiThreaded
+        winflags=(-G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+                  -DCMAKE_MSVC_RUNTIME_LIBRARY="$crt" -DPIGLIT_BUILD_WGL_TESTS=OFF)
+    fi
     build_osmesa_lib "$d" "$lib"
+    linklib=$lib
+    [ "$osname" != Windows ] || linklib=${lib%.dll}.lib
     prefixpath=${CMAKE_PREFIX_PATH:-}
     cxxflags=
     if [ "$osname" = Darwin ]; then
@@ -189,22 +234,25 @@ do_build() {
         cxxflags="-Wno-c++11-narrowing"
     fi
     # in the source tree, as Mesa's CI does: "piglit run" runs from there
-    cmake -S "$p" -B "$p" -DCMAKE_BUILD_TYPE=Release \
-        -DPIGLIT_USE_OSMESA=ON -DPYTHON_EXECUTABLE="$(command -v "$PYTHON")" \
+    cmake -S "$(win "$p")" -B "$(win "$p")" -DCMAKE_BUILD_TYPE=Release ${winflags[@]+"${winflags[@]}"} \
+        -DPIGLIT_USE_OSMESA=ON -DPYTHON_EXECUTABLE="$(win "$(command -v "$PYTHON")")" \
         ${prefixpath:+-DCMAKE_PREFIX_PATH="$prefixpath"} \
-        -DOSMesa_LIBRARIES="$lib" -DOSMesa_INCLUDE_DIR="$d/osmesa/include" \
+        -DOSMesa_LIBRARIES="$(win "$linklib")" \
+        -DOSMesa_INCLUDE_DIR="$(win "$d/osmesa/include")" \
         ${cxxflags:+-DCMAKE_CXX_FLAGS="$cxxflags"} \
         -DPIGLIT_BUILD_GL_TESTS=ON -DPIGLIT_BUILD_GLES1_TESTS=OFF -DPIGLIT_BUILD_GLES2_TESTS=OFF \
         -DPIGLIT_BUILD_GLES3_TESTS=OFF -DPIGLIT_BUILD_CL_TESTS=OFF -DPIGLIT_BUILD_VK_TESTS=OFF \
         -DPIGLIT_BUILD_DMA_BUF_TESTS=OFF
-    cmake --build "$p" -j "$MKJOBS" > "$WORK/piglit-build.log" 2>&1 \
+    cmake --build "$(win "$p")" -j "$MKJOBS" > "$WORK/piglit-build.log" 2>&1 \
         || { tail -n 50 "$WORK/piglit-build.log"; die "piglit build failed, see $WORK/piglit-build.log"; }
     tail -n 3 "$WORK/piglit-build.log"
+    # the tests find the DLL next to them
+    [ "$osname" != Windows ] || cp "$lib" "$p/bin/"
     echo "piglit: $(find "$p/bin" -type f | wc -l) programs in $p/bin"
     # a quick check that a test runs and gets the expected context: piglit reports tests that can't
     # create a context as skipped, which would make every test skip
     local info
-    info=$("$p/bin/glinfo" -auto) || die "glinfo failed"
+    info=$("$p/bin/glinfo" -auto | tr -d '\r') || die "glinfo failed"
     sed -n '/^Extensions:/q;p' <<< "$info"
     # (no "echo | grep -q": with pipefail, grep -q exiting early could fail the pipe)
     case "$info" in *"GL_RENDERER = $GALLIUM_DRIVER"*) ;; *) die "glinfo: not $GALLIUM_DRIVER";; esac
@@ -259,16 +307,25 @@ do_run() {
     # OSMesa backend; without it, every test with a GL or GLSL version requirement would be skipped
     # as needing more than "0.0". Each test then checks its own requirements when it runs.
     (cd "$p" && PIGLIT_NO_FAST_SKIP=1 "$PYTHON" ./piglit run -p osmesa -j "$JOBS" --timeout "$TIMEOUT" \
-        -l verbose "${excludes[@]}" "$profile" "$r") > "$WORK/results/$profile.log" 2>&1 \
+        -l verbose "${excludes[@]}" "$profile" "$(win "$r")") > "$WORK/results/$profile.log" 2>&1 \
         || { tail -n 30 "$WORK/results/$profile.log"; die "piglit run failed, see $WORK/results/$profile.log"; }
     log "piglit: $profile ran in $((SECONDS - start)) s"
 }
 
-# this platform, as in the expectation file names: linux-x86_64, linux-aarch64, macos-aarch64
+# this platform, as in the expectation file names: linux-x86_64, linux-aarch64, macos-aarch64,
+# windows-x86_64, windows-aarch64
 platform() {
     local arch
     case "$(uname -m)" in arm64|aarch64) arch=aarch64;; *) arch=$(uname -m);; esac
-    case "$osname" in Darwin) echo "macos-$arch";; *) echo "linux-$arch";; esac
+    case "$osname" in
+    Darwin) echo "macos-$arch";;
+    Windows)
+        case "${MSVC_ARCH:-${VSCMD_ARG_TGT_ARCH:-x64}}" in
+        arm64|aarch64) echo windows-aarch64;;
+        *) echo windows-x86_64;;
+        esac;;
+    *) echo "linux-$arch";;
+    esac
 }
 
 do_compare() {
@@ -299,8 +356,12 @@ do_compare() {
     else
         log "piglit: no minimum number of passing tests for $profile on $plat (osmesa-passes.txt)"
     fi
-    "$PYTHON" -I "$repo/release/piglit-compare.py" "$WORK/results/$profile" "${args[@]}" \
-        --list-out "$WORK/results/$profile.txt"
+    if [ "$osname" = Windows ]; then
+        local i
+        for i in "${!args[@]}"; do case "${args[$i]}" in /*) args[i]=$(win "${args[$i]}");; esac; done
+    fi
+    "$PYTHON" -I "$(win "$repo/release/piglit-compare.py")" "$(win "$WORK/results/$profile")" "${args[@]}" \
+        --list-out "$(win "$WORK/results/$profile.txt")"
 }
 
 do_local() {
@@ -341,7 +402,9 @@ do_local() {
     tail -n 30 "$WORK/out/piglit.log"
 }
 
-if [ "$stage" = local ]; then WORK=${WORK:-/tmp/osmesa-piglit-local}; else WORK=${WORK:-/root/piglit-work}; fi
+if [ "$stage" = local ]; then WORK=${WORK:-/tmp/osmesa-piglit-local}
+elif [ "$osname" = Windows ]; then WORK=${WORK:-/tmp/piglit-work} # (/root is in Git's directory)
+else WORK=${WORK:-/root/piglit-work}; fi
 PIGLIT=$WORK/piglit
 case "$stage" in
 deps) do_deps;;

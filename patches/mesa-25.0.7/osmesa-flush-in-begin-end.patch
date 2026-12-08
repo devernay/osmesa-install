@@ -1,0 +1,65 @@
+mesa: glFlush between glBegin and glEnd is an error on Windows too
+
+On Windows, the dispatch table used between glBegin and glEnd mapped
+glFlush to a no-op that records no error, for Microsoft's opengl32.dll,
+which calls glFlush from wglGetProcAddress (so that a WGL application
+resolving a function between glBegin and glEnd got no error). OSMesa
+isn't loaded through opengl32.dll, so this only hid the
+GL_INVALID_OPERATION that the GL specification requires (piglit's
+gl-1.0-beginend-coverage, also an expected failure of Mesa's Windows CI
+with d3d12). OSMesa-only builds don't need it: this patch is for them,
+not for a build that ships the WGL driver.
+Draft upstream suggestion (limit the no-op to WGL contexts) in
+https://github.com/devernay/osmesa-install/issues/117
+
+diff --git a/src/mesa/main/context.c b/src/mesa/main/context.c
+--- a/src/mesa/main/context.c
++++ b/src/mesa/main/context.c
+@@ -768,18 +768,6 @@
+ #endif
+ 
+ 
+-/**
+- * Special no-op glFlush, see below.
+- */
+-#if defined(_WIN32)
+-static void GLAPIENTRY
+-nop_glFlush(void)
+-{
+-   /* don't record an error like we do in nop_handler() */
+-}
+-#endif
+-
+-
+ #if !USE_GLAPI_NOP_FEATURES
+ static int
+ generic_nop(void)
+@@ -854,28 +842,6 @@
+    int numEntries = MAX2(_mesa_glapi_get_dispatch_table_size(), _gloffset_COUNT);
+ 
+    struct _glapi_table *table = _mesa_new_nop_table(numEntries, glthread);
+-
+-#if defined(_WIN32)
+-   if (table) {
+-      /* This is a special case for Windows in the event that
+-       * wglGetProcAddress is called between glBegin/End().
+-       *
+-       * The MS opengl32.dll library apparently calls glFlush from
+-       * wglGetProcAddress().  If we're inside glBegin/End(), glFlush
+-       * will dispatch to _mesa_generic_nop() and we'll generate a
+-       * GL_INVALID_OPERATION error.
+-       *
+-       * The specific case which hits this is piglit's primitive-restart
+-       * test which calls glPrimitiveRestartNV() inside glBegin/End.  The
+-       * first time we call glPrimitiveRestartNV() Piglit's API dispatch
+-       * code will try to resolve the function by calling wglGetProcAddress.
+-       * This raises GL_INVALID_OPERATION and an assert(glGetError()==0)
+-       * will fail causing the test to fail.  By suppressing the error, the
+-       * assertion passes and the test continues.
+-       */
+-      SET_Flush(table, nop_glFlush);
+-   }
+-#endif
+ 
+ #if USE_GLAPI_NOP_FEATURES
+    _glapi_set_nop_handler(nop_handler);

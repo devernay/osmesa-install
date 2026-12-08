@@ -17,7 +17,7 @@ https://github.com/devernay/osmesa-install/issues/32
 
 --- a/src/gallium/auxiliary/gallivm/lp_bld_pack.c
 +++ b/src/gallium/auxiliary/gallivm/lp_bld_pack.c
-@@ -562,9 +562,9 @@
+@@ -563,9 +563,9 @@ lp_build_unpack(struct gallivm_state *gallivm,
   * This will only change the number of bits the values are represented, not the
   * values themselves.
   *
@@ -30,7 +30,7 @@ https://github.com/devernay/osmesa-install/issues/32
   */
  LLVMValueRef
  lp_build_pack2(struct gallivm_state *gallivm,
-@@ -691,7 +691,25 @@
+@@ -692,7 +692,25 @@ lp_build_pack2(struct gallivm_state *gallivm,
        }
     }
  

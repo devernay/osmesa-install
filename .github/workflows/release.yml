@@ -455,7 +455,7 @@ jobs:
     # also when another LLVM of the matrix failed (LLVM is then built here if not cached)
     if: ${{ !cancelled() && needs.llvm-windows-msvc.result != 'skipped' }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 300 # about 20 min, plus LLVM (about 70 min) if its cache is missing
+    timeout-minutes: 300 # about 40 min with piglit, plus LLVM (about 70 min) if its cache is missing
     strategy:
       fail-fast: false
       matrix:
@@ -515,6 +515,21 @@ jobs:
         timeout-minutes: 20 # a backstop: run-with-hang-dump.sh ends a hung osmesa_unload_test
         if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh test-linkflags "$NAME"
+      # release gate, as on Linux: piglit built with cl against the archive (release/piglit.sh)
+      - name: piglit (OpenGL tests on OSMesa)
+        if: steps.published.outputs.published != 'true'
+        # about 15-25 min (piglit's build, sanity and llvmpipe_gl)
+        timeout-minutes: 90
+        run: |
+          PYTHON=python bash release/piglit.sh deps
+          WORK=/c/pw PYTHON=python JOBS=$(nproc) bash release/piglit.sh all "out/$NAME.tar.xz" sanity llvmpipe_gl
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.published.outputs.published != 'true' }}
+        with:
+          # not "-windows-": the publish job downloads the archives with that pattern
+          name: piglit-results-msvc-${{ matrix.crt }}-${{ matrix.arch }}
+          path: C:/pw/results
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request' && steps.published.outputs.published != 'true'
         with:

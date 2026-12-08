@@ -895,6 +895,8 @@ echo "* applying patches..."
 #nir-copy-prop-stale-source.patch only for Mesa 25.0.7 (nir: a write forgets the copies whose source it may overwrite, from Mesa 26.2)
 #llvmpipe-atomic-resource-id.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: resource numbers and texture-write timestamp made atomic; not fixed upstream)
 #draw-stage-flush.patch only for Mesa 25.0.7 and 26.3.1 (draw: the aaline, aapoint and pstipple stages draw the queued primitives before binding their state; softpipe crashed; not fixed upstream)
+#half-float-denormals.patch only for Mesa 25.0.7 and 26.3.1 (util: half-float denormals converted without denormal floats, which became 0 with denormals-are-zero; seen with MSVC on x86_64; not fixed upstream)
+#osmesa-flush-in-begin-end.patch only for Mesa 25.0.7 and 26.3.1 (mesa: on Windows, glFlush between glBegin and glEnd is an error, as elsewhere; the no-op was for opengl32.dll, which OSMesa isn't loaded through)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
@@ -953,6 +955,8 @@ nir-loop-guess-induction.patch \
 nir-copy-prop-stale-source.patch \
 llvmpipe-atomic-resource-id.patch \
 draw-stage-flush.patch \
+half-float-denormals.patch \
+osmesa-flush-in-begin-end.patch \
 "
 
 if [ "$osname" = Darwin ] && [ "$osver" -lt 14 ]; then
@@ -1761,7 +1765,9 @@ if [ "$osname" = Linux ] && [ "$shared" = 0 ] && [ "$mesonbuild" = 1 ]; then
     # the whole static GLU linked into a shared object: fails if GLU isn't position-independent code
     # (the plug-in above only uses GLU's quadrics, which link either way)
     if [ "$mangled" = 1 ]; then glulib=libMangledGLU.a; else glulib=libGLU.a; fi
-    if ! $CC $CFLAGS -shared -o libglu_pic_test.so -Wl,--whole-archive "$osmesaprefix/lib/$glulib" -Wl,--no-whole-archive; then
+    # (only if the static GLU is in the prefix: with BUILD_GLU=0 and MANGLED=0, -lGLU can be the system's)
+    if [ -f "$osmesaprefix/lib/$glulib" ] &&
+        ! $CC $CFLAGS -shared -o libglu_pic_test.so -Wl,--whole-archive "$osmesaprefix/lib/$glulib" -Wl,--no-whole-archive; then
         echo "Error: $osmesaprefix/lib/$glulib can't be linked into a shared object: it is not position-independent code"
         exit 1
     fi
