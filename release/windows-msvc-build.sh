@@ -124,7 +124,8 @@ run_tests() {
 
 # run_unload_test DIR: the plug-in DLL of build_tests loaded, rendered with and unloaded, 20 times
 # with softpipe, then 20 times with both drivers (osdemo/osmesa_unload_test.c). Its watchdog doesn't
-# cover the process's exit: timeout does (Git Bash's coreutils one, not Windows' timeout.exe).
+# cover the process's exit: timeout does (Git Bash's coreutils one, not Windows' timeout.exe), when
+# its signal ends the program; a hang at exit once ignored it, so the workflow steps have their own.
 run_unload_test() {
     timeout --version >/dev/null || { echo "::error::no coreutils timeout in PATH"; exit 1; }
     timeout -s TERM 600 "$1/osmesa_unload_test.exe" "$(win "$1/osmesa_unload_plugin.dll")" 20 60

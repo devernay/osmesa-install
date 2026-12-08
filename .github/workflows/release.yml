@@ -431,6 +431,7 @@ jobs:
           tar tJf "out/$NAME.tar.xz" | sed -n 1,40p
       # -static, as the plug-ins link
       - name: Test the archive with its link-flags.txt
+        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
         if: steps.published.outputs.published != 'true'
         run: bash release/test-linkflags.sh "out/$NAME.tar.xz" ${{ matrix.cc }} ${{ matrix.cxx }} -static
       - uses: actions/upload-artifact@v6
@@ -493,6 +494,7 @@ jobs:
         if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh osmesa
       - name: Check the libraries and run the test programs
+        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
         if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh check
       - name: Package
@@ -502,6 +504,7 @@ jobs:
         if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh test-cmake "$NAME"
       - name: Test the archive with its link-flags.txt (cl)
+        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
         if: steps.published.outputs.published != 'true'
         run: bash release/windows-msvc-build.sh test-linkflags "$NAME"
       - uses: actions/upload-artifact@v6
