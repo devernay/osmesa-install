@@ -137,6 +137,41 @@ static once_flag global_fscreens_once = ONCE_FLAG_INIT;
 /* number of contexts not destroyed yet (see destroy_st_managers) */
 static int osmesa_live_contexts = 0;
 
+#ifdef _WIN32
+#if defined(_M_IX86) || defined(__i386__)
+#define OSMESA_WINAPI __stdcall
+#else
+#define OSMESA_WINAPI
+#endif
+/* kernel32, declared here because this file doesn't include <windows.h> */
+#ifndef _WINDOWS_
+typedef void (*osmesa_proc)(void);
+__declspec(dllimport) void *OSMESA_WINAPI GetModuleHandleA(const char *name);
+__declspec(dllimport) osmesa_proc OSMESA_WINAPI GetProcAddress(void *module, const char *name);
+#endif
+#endif
+
+/* Whether the process is exiting. On Windows, the atexit handlers of a DLL
+ * that links this library run in the DLL's DLL_PROCESS_DETACH, both when it is
+ * unloaded and when the process exits; in the second case, ExitProcess has
+ * already terminated the other threads, llvmpipe's rasterizer threads
+ * included, wherever they were (ntdll's RtlDllShutdownInProgress() tells which).
+ */
+static bool
+osmesa_process_exiting(void)
+{
+#ifdef _WIN32
+   typedef unsigned char (OSMESA_WINAPI *shutdown_in_progress_fn)(void);
+   void *ntdll = GetModuleHandleA("ntdll.dll");
+   shutdown_in_progress_fn shutdown_in_progress = ntdll ?
+      (shutdown_in_progress_fn)(void (*)(void))GetProcAddress(ntdll, "RtlDllShutdownInProgress") :
+      NULL;
+   return shutdown_in_progress && shutdown_in_progress();
+#else
+   return false;
+#endif
+}
+
 static void
 destroy_st_managers(void)
 {
@@ -150,6 +185,12 @@ destroy_st_managers(void)
     * that run later may still destroy that context): leave it to the system.
     */
    if (p_atomic_read(&osmesa_live_contexts) != 0)
+      return;
+   /* Mesa's WGL target doesn't clean up then either (wgl.c's DllMain): the
+    * screens' threads are gone, possibly in the middle of a wait or holding a
+    * lock, and destroying an llvmpipe screen can hang. The system frees it all.
+    */
+   if (osmesa_process_exiting())
       return;
    for (unsigned i = 0; i < OSMESA_NUM_DRIVERS; i++) {
       if (global_fscreens[i]) {

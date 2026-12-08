@@ -39,7 +39,8 @@ Darwin|Linux) ;;
     # shellcheck disable=SC2086
     "$cxx" -shared "$t/plugin.o" -o "$t/plugin.dll" "$@" -L"$a/osmesa/lib" -L"$a/llvm/lib" $flags
     "$cc" osdemo/osmesa_unload_test.c -o "$t/unload-host.exe" "$@"
-    # (its watchdog doesn't cover the process's exit)
+    # (its watchdog doesn't cover the process's exit, and timeout's signal may not end a hung
+    # native program: the workflow step has its own timeout)
     timeout -s TERM 600 "$t/unload-host.exe" "$(cygpath -w "$t/plugin.dll")" 20 60
     ;;
 esac

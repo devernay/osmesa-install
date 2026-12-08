@@ -5,9 +5,10 @@
  * 1. softpipe only: FreeLibrary must unload the DLL, which runs OSMesa's atexit handler inside
  *    FreeLibrary, under the loader lock, with no context left: it destroys the softpipe screen.
  * 2. softpipe and llvmpipe: llvmpipe's threads are created with _beginthreadex, which keeps a
- *    reference to the DLL for as long as each thread runs, and they run until the screen is
- *    destroyed, at exit: FreeLibrary then leaves the DLL loaded (and OSMesa's atexit handler does
- *    not run), and the next LoadLibrary gets the same instance. The test reports which it was.
+ *    reference to the DLL for as long as each thread runs, and they run until the process exits:
+ *    FreeLibrary then leaves the DLL loaded (and OSMesa's atexit handler does not run), and the
+ *    next LoadLibrary gets the same instance. The test reports which it was. At exit, the handler
+ *    runs after the system has ended those threads, and leaves the screens to the system.
  *
  * Plug-in: compile with -DMANGLED -DOSMESA_UNLOAD_PLUGIN into a DLL linked with OSMesa.
  * Host:    compile without them (it only needs kernel32).

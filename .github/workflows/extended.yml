@@ -271,12 +271,14 @@ jobs:
       - name: Build OSMesa and GLU
         run: bash release/windows-msvc-build.sh osmesa
       - name: Check the libraries and run the test programs
+        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
         run: bash release/windows-msvc-build.sh check
       - name: Package (not published)
         run: bash release/windows-msvc-build.sh package "$NAME"
       - name: Test the archive with CMake
         run: bash release/windows-msvc-build.sh test-cmake "$NAME"
       - name: Test the archive with its link-flags.txt (cl)
+        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
         run: bash release/windows-msvc-build.sh test-linkflags "$NAME"
 
   # Mesa 25.0.7 built with Visual Studio's clang-cl instead of cl (release/windows-msvc-build.sh,
@@ -324,4 +326,5 @@ jobs:
           clang-cl --version
           bash release/windows-msvc-build.sh osmesa
       - name: Check the libraries and run the test programs
+        timeout-minutes: 20 # osmesa_unload_test: timeout can't always end a native program
         run: bash release/windows-msvc-build.sh check
