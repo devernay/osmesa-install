@@ -2,7 +2,7 @@
 # Fallback for when GitHub's Linux runners are unavailable: build the Linux release archives
 # (x86_64 and aarch64) locally, in rockylinux:9 containers with podman (or docker), with the same
 # script as the release workflow (release/linux-build.sh), and optionally add them to the GitHub
-# release. See "Making a release" in README.md.
+# release. See release/README.md.
 #
 # Usage: release/linux-local.sh [--upload] [TAG]
 #   TAG: osmesa-mesa-<mesa version>-llvm-<llvm version>[-r<N>] (default: the versions in release.yml,

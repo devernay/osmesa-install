@@ -2,7 +2,7 @@ OSMESA_PATH=/opt/osmesa
 LLVM_PATH=/opt/llvm
 
 CFLAGS=-g -pthread
-# osdemo.c needs gl_wrap.h from mesa-demos: add -I<mesa-demos>/src/util to CPPFLAGS
+# osdemo*.c include gl_wrap.h, which is in this directory
 CPPFLAGS=-I$(OSMESA_PATH)/include -USAVE_TARGA
 LDFLAGS=-L$(OSMESA_PATH)/lib
 
