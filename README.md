@@ -1,12 +1,12 @@
 # osmesa-install
 
-Script and patches to build and install variations of OSMesa http://www.mesa3d.org/osmesa.html:
+Script and patches to build and install variations of [OSMesa](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-25.0.7/docs/osmesa.rst), Mesa's off-screen rendering interface:
 - "mangled" or not (in mangled OSMesa, all functions start with `mgl` instead of `gl`)
 - debug or not
-- choice of osmesa driver: `swrast`, `softpipe`, `llvmpipe` or `swr` (`swrast` and `swr` only with Mesa 18.3.6, and `swr` not on macOS; Mesa 25.0.7 has `llvmpipe` and `softpipe`)
-- possibility to also compile and install LLVM for the `llvmpipe` driver: 19.1.7 for Mesa 25.0.7, 6.0.1 (or 4.0.1, 3.4.2) for Mesa 18.3.6
+- choice of osmesa driver: `swrast`, `softpipe`, `llvmpipe` or `swr` (`swrast` and `swr` only with Mesa 18.3.6, and `swr` not on macOS; Mesa 25.0.7 and later have `llvmpipe` and `softpipe`)
+- possibility to also compile and install LLVM for the `llvmpipe` driver: 19.1.7 for Mesa 25.0.7 and later, 6.0.1 (or 4.0.1, 3.4.2) for Mesa 18.3.6
 - Mesa 25.0.7 (default), the last Mesa release with OSMesa (meson, see below), or Mesa 18.3.6 (`OSMESA_VERSION=18.3.6`, autoconf; the default on macOS before 10.12, where Mesa 25 was never tested)
-- Mesa 26.3.1 (`OSMESA_VERSION=26.3.1`, opt-in): OSMesa, removed in Mesa 25.1, is put back by the script (see [PATCHES.md](PATCHES.md#6b-mesa-2631-opt-in)). It needs meson 1.5.0 or later. It is tested on macOS arm64 and Linux aarch64; Linux x86_64 and Windows are built and tested by the weekly workflow
+- Mesa 26.3.1 (`OSMESA_VERSION=26.3.1`, opt-in): OSMesa, removed in Mesa 25.1, is put back by the script (see [PATCHES.md](PATCHES.md#6b-mesa-2631-opt-in)). It needs meson 1.5.0 or later. The weekly workflow builds and tests it on macOS arm64, Linux x86_64 and aarch64, and Windows x86_64 (MSYS2 UCRT64, and MSVC with `/MD`), without the piglit gate; nothing built from it is published
 - Mesa main (`OSMESA_VERSION=main`, unsupported, for tracking only): a snapshot of Mesa's main branch, downloaded again at every run, built with the patches and the OSMesa frontend of 26.3.1 (see [PATCHES.md](PATCHES.md#6c-mesa-main-tracking)). The weekly workflow builds it on Linux x86_64 to show what the next Mesa release will need; it is expected to break as Mesa moves on, and nothing built from it is published
 
 ## Prerequisites (macOS)
@@ -32,14 +32,14 @@ On Debian/Ubuntu: `sudo apt-get install build-essential cmake pkg-config xz-util
 
 ## Prerequisites (Windows)
 
-Only Mesa 25.0.7 can be built on current MSYS2: Mesa 18.3.6 uses SCons with Python 2, which MSYS2 no longer has.
+Mesa 25.0.7 and the opt-in 26.3.1 build on current MSYS2 (with meson). Mesa 18.3.6 doesn't: it uses SCons with Python 2, which MSYS2 no longer has.
 
 In an MSYS2 UCRT64 shell (the one CI builds with): `pacman -S make patch diffutils tar xz curl bison flex autoconf automake libtool mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-meson mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-mako mingw-w64-ucrt-x86_64-python-yaml mingw-w64-ucrt-x86_64-python-packaging mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-llvm mingw-w64-ucrt-x86_64-freeglut`, then e.g. `env OSMESA_VERSION=25.0.7 LLVM_PREFIX=/ucrt64 PYTHON=/ucrt64/bin/python3 bash ../osmesa-install.sh` (MSYS2's static LLVM libraries need zlib, and make the programs depend on MSYS2's `libzstd.dll`; nothing tests them. CI and the release builds use LLVM 19.1.7 built by the script, e.g. `LLVM_PREFIX=$HOME/llvm-19.1.7 LLVM_VERSION=19.1.7`, which takes 1.5-2 h on Windows.) Only the static library is supported on Windows (no `SHARED=1`). Programs linking it also need `-lsynchronization -lws2_32` (see `pkg-config --static --libs osmesa`). On Windows on ARM, use an MSYS2 CLANGARM64 shell (the release builds use it), the `mingw-w64-clang-aarch64-*` packages instead of `mingw-w64-ucrt-x86_64-*` (`clang` and `lld` instead of `gcc` and `binutils`), `CC=clang CXX=clang++`, and `/clangarm64` instead of `/ucrt64`; the release builds use the LLVM the script builds there, not MSYS2's, which nothing tests on ARM64. A MINGW64 shell (`mingw-w64-x86_64-*`, `/mingw64`) should work the same way, but nothing tests it.
 
 ## Usage
 
-- configure it with environment variables (`OSMESA_PREFIX`, `OSMESA_VERSION`, `LLVM_PREFIX`, `LLVM_BUILD`,
-  ...): the script's header describes the main ones
+- configure it with environment variables, which the script's header lists with their defaults: `OSMESA_PREFIX`, `OSMESA_VERSION`, `OSMESA_DRIVER`,
+  `LLVM_PREFIX`, `LLVM_BUILD`, `LLVM_VERSION`, `MANGLED`, `SHARED`, `DEBUG`, `MKJOBS`, `PYTHON`, `CC`, `CXX`, ...
 - compile and install:
 ```
 mkdir build
@@ -49,7 +49,7 @@ bash ../osmesa-install.sh
   (the script needs bash: `sh` is not bash on e.g. Debian/Ubuntu)
 - there is a test program on the `osdemo` directory, with a few checks, and a multithreaded test (`osdemo/osmesa_mt_test.c`), which the script runs at the end; on Linux, with the static library of Mesa 25.0.7 or later, it also builds the osdemo as a plug-in (a shared object) and loads it with `dlopen` (`osdemo/dlopen_test.c`)
 - An older macOS than the one building: set `MACOSX_DEPLOYMENT_TARGET` (e.g. `14.0`), and optionally `SDKROOT`. The script passes it to LLVM (`CMAKE_OSX_DEPLOYMENT_TARGET`), Mesa, GLU and the osdemos (`-mmacosx-version-min`). The osdemo test runs on the build machine, so the target can't be newer than it.
-- LLVM (for the `llvmpipe` driver): by default (`LLVM_BUILD=auto`), the script uses the LLVM in `LLVM_PREFIX` (`/opt/llvm`) if it is suitable for the Mesa version (version, RTTI, static libraries), and downloads and builds it there if `LLVM_PREFIX` contains no LLVM. An existing, unsuitable LLVM is never replaced automatically: the script stops, and you can give another `LLVM_PREFIX` (e.g. `/opt/llvm-15.0.7` for Mesa 25.0.7), or use `LLVM_BUILD=1` to rebuild it in place. `LLVM_BUILD=0` never builds LLVM. With `LLVM_SYSTEM=1`, if `LLVM_PREFIX` has no suitable LLVM, the newest suitable LLVM installed by MacPorts, Homebrew or the system is used instead (skipping those built for a newer macOS than `MACOSX_DEPLOYMENT_TARGET`). LLVM is still linked statically, but the result then depends on that LLVM's own dependencies (e.g. `libzstd`, `libxml2` from MacPorts or Homebrew) and minimum macOS version: use it for local builds, not for redistributed plugins. The same goes for a MacPorts or Homebrew LLVM given with `LLVM_PREFIX` (e.g. `/opt/local/libexec/llvm-22`): the script then also links with `-L/opt/local/lib` (or Homebrew's `lib`; meson builds, Mesa 25 and later), where those dependencies are, and the programs also take `libz` from there.
+- LLVM (for the `llvmpipe` driver): by default (`LLVM_BUILD=auto`), the script uses the LLVM in `LLVM_PREFIX` (`/opt/llvm`) if it is suitable for the Mesa version (version, RTTI, static libraries), and downloads and builds it there if `LLVM_PREFIX` contains no LLVM. An existing, unsuitable LLVM is never replaced automatically: the script stops, and you can give another `LLVM_PREFIX` (e.g. `/opt/llvm-15.0.7` for Mesa 25.0.7), or use `LLVM_BUILD=1` to rebuild it in place. `LLVM_BUILD=0` never builds LLVM. If `LLVM_VERSION` is set and the suitable LLVM in `LLVM_PREFIX` has another version, the script builds `LLVM_VERSION` into `LLVM_PREFIX`, replacing that LLVM: don't set `LLVM_VERSION` with the prefix of an LLVM you want to keep. With `LLVM_SYSTEM=1`, if `LLVM_PREFIX` has no suitable LLVM, the newest suitable LLVM installed by MacPorts, Homebrew or the system is used instead (skipping those built for a newer macOS than `MACOSX_DEPLOYMENT_TARGET`). LLVM is still linked statically, but the result then depends on that LLVM's own dependencies (e.g. `libzstd`, `libxml2` from MacPorts or Homebrew) and minimum macOS version: use it for local builds, not for redistributed plugins. The same goes for a MacPorts or Homebrew LLVM given with `LLVM_PREFIX` (e.g. `/opt/local/libexec/llvm-22`): the script then also links with `-L/opt/local/lib` (or Homebrew's `lib`; meson builds, Mesa 25 and later), where those dependencies are, and the programs also take `libz` from there.
 
 ## Prebuilt binaries (GitHub releases)
 
@@ -67,7 +67,7 @@ The [releases](https://github.com/devernay/osmesa-install/releases) named `osmes
 | `windows-msvc-md-aarch64` | Windows 11 on ARM, MSVC (`cl`, ARM64), DLL CRT (`/MD`); needs the Visual C++ runtime DLLs |
 | `linux-x86_64`, `linux-aarch64` | Linux with glibc 2.34 or later (Rocky/RHEL 9, gcc-toolset-14; link with gcc-toolset-14 or newer); no libdrm |
 
-The archives are named `osmesa-install-<tag>-<platform>.tar.xz`. The first release, `osmesa-mesa-25.0.7-llvm-19.1.7`, has no Windows ARM64 archive, and its macOS archives are named `macos-arm64` and `macos-x86_64` (target 14.0); it stays as it is, so pins of it keep working. From `osmesa-mesa-25.0.7-llvm-19.1.7-r2` on, the macOS archives are `macos14-*` and `macos15-*`. The MSVC ARM64 archives (`windows-msvc-*-aarch64`) are in the releases after `osmesa-mesa-25.0.7-llvm-19.1.7-r4`. Each archive has one top-level directory with `osmesa/include/`, `osmesa/lib/` (`libMangledOSMesa32.a`, `libMangledGLU.a`), `osmesa/lib/pkgconfig/osmesa.pc` (relocatable, for `pkg-config --static --libs osmesa`; `Libs.private` lists the LLVM and system libraries), `llvm/bin/llvm-config` with `llvm/lib/libLLVM*.a` and `llvm/include/`, `link-flags.txt` (the libraries to link, in order), `licenses/`, and a `README.txt` with the versions and build flags (the MSVC archives differ: see below). Each archive has its checksum in `<archive>.sha256`, and `SHA256SUMS` lists them all (`sha256sum -c`, or `shasum -a 256 -c` on macOS).
+The archives are named `osmesa-install-<tag>-<platform>.tar.xz`. The first release, `osmesa-mesa-25.0.7-llvm-19.1.7`, has no Windows ARM64 or MSVC archive, and its macOS archives are named `macos-arm64` and `macos-x86_64` (target 14.0); it stays as it is (a pre-release), so pins of it keep working. From `osmesa-mesa-25.0.7-llvm-19.1.7-r2` on, the macOS archives are `macos14-*` and `macos15-*`. The MSVC archives are in the releases from `osmesa-mesa-25.0.7-llvm-19.1.7-r4` on (x86_64) and from `-r5` on (ARM64); from `-r5` on, they pass the piglit gate before they are published. Each archive has one top-level directory with `osmesa/include/`, `osmesa/lib/` (`libMangledOSMesa32.a`, `libMangledGLU.a`), `osmesa/lib/pkgconfig/osmesa.pc` (relocatable, for `pkg-config --static --libs osmesa`; `Libs.private` lists the LLVM and system libraries), `osmesa/lib/cmake/OSMesa/` (for CMake's `find_package(OSMesa CONFIG)`, see [USING.md](USING.md#linking)), `llvm/bin/llvm-config` with `llvm/lib/libLLVM*.a` and `llvm/include/`, `link-flags.txt` (the libraries to link, in order), `licenses/`, and a `README.txt` with the versions and build flags (the MSVC archives differ: see [USING.md](USING.md#msvc-archives)). Each archive has its checksum in `<archive>.sha256`, and `SHA256SUMS` lists them all (`sha256sum -c`, or `shasum -a 256 -c` on macOS).
 
 [USING.md](USING.md) explains how to link these archives, or the libraries the script installs, into a program or a plug-in: link flags, CMake, the MSVC archives and their C runtime, plug-ins, the shader cache. [release/README.md](release/README.md) explains how releases are made and tested.
 
@@ -77,8 +77,6 @@ Mesa 25.0.7 is the last Mesa release with OSMesa (it was removed in 25.1), and t
 
 Mesa 25.0.7 needs meson, ninja, and Python 3 with the `mako`, `yaml` (PyYAML) and `packaging` modules (see the prerequisites above; the script checks for them), and:
 - LLVM 15 or later for `llvmpipe` (15.0.7, 19.1.7, 22.1.8 and 23.1.4 were tested). LLVM 19.1.7, the version used by Mesa 25.0's CI, is built by default if `LLVM_PREFIX` has no LLVM. The LLVM built by the script has no dependencies besides the system libraries, so it is the one to use for redistributed binaries.
-
-Linking the libraries, plug-ins, C++20 and the shader cache: see [USING.md](USING.md).
 
 ## Why these patches?
 

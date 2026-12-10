@@ -34,7 +34,7 @@ name: release
 # - workflow_dispatch: builds every platform and keeps the archives as workflow artifacts; run on a
 #   tag (gh workflow run release.yml --ref TAG), it builds only the platforms missing from the
 #   release and publishes them, as for a tag push.
-# - Pull requests changing this workflow, release/, .github/macports-mesa25.yaml, the patches of the
+# - Pull requests changing this workflow, release/ (not its .md files), .github/macports-mesa25.yaml, the patches of the
 #   released Mesa, the piglit patches or osdemo/ (test programs): build and check everything
 #   (piglit included), upload nothing.
 #   For an osmesa-install.sh change that affects the build or its PATCHES list (which
@@ -455,7 +455,7 @@ jobs:
     # also when another LLVM of the matrix failed (LLVM is then built here if not cached)
     if: ${{ !cancelled() && needs.llvm-windows-msvc.result != 'skipped' }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 300 # about 40 min with piglit, plus LLVM (about 70 min) if its cache is missing
+    timeout-minutes: 300 # about 30 min with piglit, plus LLVM (about 70 min) if its cache is missing
     strategy:
       fail-fast: false
       matrix:
@@ -552,7 +552,7 @@ jobs:
     if: ${{ !cancelled() && needs.llvm-linux.result != 'skipped' }}
     runs-on: ${{ matrix.runner }}
     container: rockylinux:9
-    timeout-minutes: 300 # about 20 min with piglit, plus LLVM (up to 2 h) if its cache is missing
+    timeout-minutes: 300 # about 15 min with piglit, plus LLVM (up to 2 h) if its cache is missing
     strategy:
       fail-fast: false
       matrix:

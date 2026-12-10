@@ -140,7 +140,7 @@ class Comparison:
         as_expected: names of the tests that failed as expected.
         listing: "name,status" of every test, for --list-out.
         with_subtests: names of the tests some of whose subtests are listed
-            (only their subtests are checked).
+            (their subtests are checked too).
     """
 
     def __init__(self, mesa: dict[str, str], ours: dict[str, str],

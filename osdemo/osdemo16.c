@@ -1,10 +1,8 @@
 /*
  * Demo of off-screen Mesa rendering with 16-bit color channels.
- * This requires the libOSMesa16.so library.
+ * The OSMesa32 library built by osmesa-install.sh supports them.
  *
- * Compile with something like this:
- *
- * gcc osdemo16.c -I../../include -L../../lib -lglut -lGLU -lOSMesa16 -lm -o osdemo16
+ * Build it with the Makefile in this directory: make osdemo16 (or osdemo16-mangled).
  */
 
 

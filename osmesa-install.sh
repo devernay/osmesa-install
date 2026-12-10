@@ -1,11 +1,12 @@
 #!/bin/bash
 
 # environment variables used by this script:
-# - OSMESA_PREFIX: where to install osmesa (must be writable)
-# - LLVM_PREFIX: where llvm is / should be installed
+# - OSMESA_PREFIX: where to install osmesa (must exist and be writable, /opt/osmesa by default)
+# - LLVM_PREFIX: where llvm is / should be installed (/opt/llvm by default)
 # - LLVM_BUILD: whether to build LLVM (0/1/auto, auto by default: use the LLVM in LLVM_PREFIX if it
-#   is suitable for this Mesa version, build it if there is no LLVM in LLVM_PREFIX, and stop with an
-#   error if there is an unsuitable one, which is only replaced with LLVM_BUILD=1)
+#   is suitable for this Mesa version and, if LLVM_VERSION is set, of that version (else it is
+#   rebuilt there), build it if there is no LLVM in LLVM_PREFIX, and stop with an error if there is
+#   an unsuitable one, which is only replaced with LLVM_BUILD=1)
 # - LLVM_SYSTEM: with LLVM_BUILD=auto, if LLVM_PREFIX has no suitable LLVM, use the newest suitable
 #   LLVM installed by MacPorts, Homebrew, or the system (0/1, 0 by default). LLVM is still linked
 #   statically, but the result depends on that LLVM's dependencies (e.g. libzstd, libxml2) and
@@ -15,12 +16,29 @@
 #   autoconf build, and the default on macOS before 10.12, where Mesa 25 was never tested; 26.3.1, opt-in:
 #   Mesa 25.1 removed OSMesa, which is put back from patches/mesa-26.3.1, and it needs meson 1.5.0 or later;
 #   main, unsupported, for tracking: a snapshot of Mesa's main branch, with the patches of 26.3.1)
-# - SILENT_LOG: redirect output and error to log file (0/1, 0 by default)
+# - SILENT_LOG: redirect output and error to a log file next to this script (osmesa-install.log, or
+#   osmesa-install_N.log if it exists) (0/1, 0 by default)
 # - BUILD_OSMESA: build and install OSMesa (0/1, 1 by default)
 # - BUILD_GLU: build and install GLU (0/1, 1 by default)
 # - BUILD_OSDEMO: try to compile and run osdemo (0/1, 1 by default)
-# - MANGLED: build a mangled OSMesa and GLU (function names are prefixed with "m") (0/1, 1 by default)
+# - MANGLED: build a mangled OSMesa and GLU (function names start with mgl instead of gl) (0/1, 1 by default)
 # - SHARED: build shared OSMesa libraries (0/1, 0 by default)
+# - OSMESA_DRIVER: 1: classic swrast (Mesa < 21), 2: softpipe, 3: llvmpipe, 4: swr (Mesa < 22, not
+#   on macOS; 4 means llvmpipe on macOS and with Mesa 22 and later) (4 by default, see osmesadriver below)
+# - LLVM_VERSION: the LLVM to build (19.1.7 for Mesa 19 and later, 6.0.1 for older Mesa by default)
+# - DEBUG: build with -g instead of -O3, and debug builds of LLVM and Mesa (0/1, 0 by default)
+# - MKJOBS: number of parallel make and ninja jobs (4 by default)
+# - PYTHON: the python3 of the meson builds, with the mako, yaml and packaging modules (python3 in
+#   PATH by default); Mesa's configure (Mesa 18 and earlier) ignores it unless it is Python 2
+# - CC, CXX: the C and C++ compilers (gcc and g++ by default; on macOS, they are replaced by clang
+#   and clang++ with Xcode 4.2 or later, and by MacPorts' clang-mp-9.0 before macOS 10.12)
+# - OSDEMO_LD: the C++ driver that links the osdemos ($CXX by default; clang++-mp-9.0
+#   -stdlib=libc++ before macOS 10.12)
+# - MACOSX_DEPLOYMENT_TARGET, SDKROOT: the minimum macOS version and the SDK (SDKROOT: from
+#   xcrun --show-sdk-path on macOS 10.12 and later by default)
+# - CFLAGS, CXXFLAGS: the compiler flags (CFLAGS: -O3, or -g with DEBUG=1, if unset; CXXFLAGS:
+#   CFLAGS if unset); LDFLAGS: extra linker flags
+# - PKG_CONFIG_PATH: also searched by the meson build of Mesa and by GLU's configure
 # - INTERACTIVE: show the build options and ask for confirmation before building (0/1, 0 by default)
 
 set -e # Exit immediately if a command exits with a non-zero status
@@ -56,12 +74,12 @@ clean=1
 # number of parallel make jobs, set to 4 by default
 mkjobs="${MKJOBS:-4}"
 # set osmesadriver to:
-# - 1 to use "classic" osmesa resterizer instead of the Gallium driver
+# - 1 to use "classic" osmesa rasterizer instead of the Gallium driver
 # - 2 to use the "softpipe" Gallium driver
 # - 3 to use the "llvmpipe" Gallium driver (also includes the softpipe driver, which can
-#     be selected at run-time by setting en var GALLIUM_DRIVER to "softpipe")
+#     be selected at run-time by setting the environment variable GALLIUM_DRIVER to "softpipe")
 # - 4 to use the "swr" Gallium driver (also includes the softpipe driver, which can
-#     be selected at run-time by setting en var GALLIUM_DRIVER to "softpipe")
+#     be selected at run-time by setting the environment variable GALLIUM_DRIVER to "softpipe")
 #   swr only exists in Mesa < 22 and not on macOS: 4 means llvmpipe there (e.g. for Mesa 25.0.7)
 osmesadriver=${OSMESA_DRIVER:-4}
 # do we want a mangled mesa + GLU ?
@@ -470,7 +488,8 @@ if [ "$osmesadriver" = 3 ] || [ "$osmesadriver" = 4 ]; then
             echo "  Warning: the result also depends on: $("$llvmconfigbinary" --link-static --system-libs)"
             echo "  It is not suitable for redistribution (use a LLVM built by this script for that)."
         elif [ -e "$llvmconfigbinary" ]; then
-            # never overwrite an existing LLVM installation automatically (it may be used by other builds)
+            # never overwrite an unsuitable LLVM installation automatically (it may be used by other
+            # builds; a suitable one of another version than LLVM_VERSION is rebuilt above)
             echo "Error: $llvmproblem."
             echo "Give the prefix of another LLVM with LLVM_PREFIX, or a new prefix where LLVM $llvmversion will be built"
             echo "(e.g. env LLVM_PREFIX=/opt/llvm-$llvmversion ...), or use LLVM_BUILD=1 to replace the LLVM in $llvmprefix."
@@ -489,7 +508,7 @@ if [ "$osmesadriver" = 3 ] || [ "$osmesadriver" = 4 ]; then
             echo "Error: $llvmprefix does not exist or is not user-writable, please create $llvmprefix and make it user-writable"
             exit 1
         fi
-        # LLVM must be compiled with RRTI, see https://bugs.freedesktop.org/show_bug.cgi?id=90032
+        # LLVM must be compiled with RTTI, see https://bugs.freedesktop.org/show_bug.cgi?id=90032
         llvmtopdir=$(pwd)
         # LLVM 15 and later can't be built from the llvm-X.src tarball alone (it needs the separate
         # cmake modules): use the llvm-project tarball.
@@ -521,7 +540,7 @@ if [ "$osmesadriver" = 3 ] || [ "$osmesadriver" = 4 ]; then
             if version_gt "${llvmversion}" 7.0.0; then
                 curl $curlopts -O "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvmversion}/llvm-${llvmversion}.src.tar.$archsuffix"
             else
-                # the llvm we server doesnt' allow continuing partial downloads
+                # the llvm.org web server doesn't allow continuing partial downloads
                 curl $curlopts -O "http://www.llvm.org/releases/${llvmversion}/llvm-${llvmversion}.src.tar.$archsuffix"
             fi
         fi
@@ -855,14 +874,14 @@ fi
 
 echo "* applying patches..."
 
-#add_pi.patch still valid with Mesa 17.0.3
+#add_pi.patch for Mesa 11.1.4 to 18.3.6 (not 12.0.6)
 #gallium-once-flag.patch only for Mesa < 12.0.1
-#gallium-osmesa-threadsafe.patch still valid with Mesa 17.0.3
-#glapi-getproc-mangled.patch only for Mesa < 11.2.2
-#install-GL-headers.patch still valid with Mesa 17.0.3
-#lp_scene-safe.patch still valid with Mesa 17.0.3
-#mesa-glversion-override.patch
-#osmesa-gallium-driver.patch still valid with Mesa 17.0.3 (Mesa 26.3.1: in its OSMesa frontend, patches/mesa-26.3.1/osmesa)
+#gallium-osmesa-threadsafe.patch for Mesa 11.1.4 to 18.3.6
+#glapi-getproc-mangled.patch for Mesa 11.1.2 and 11.2.0, no longer in patches/
+#install-GL-headers.patch for Mesa 12.0.6 to 18.3.6
+#lp_scene-safe.patch for Mesa 11.1.4 to 18.3.6
+#mesa-glversion-override.patch only for Mesa 11.1.4 (OSMesaCreateContextAttribs' profile and version attributes)
+#osmesa-gallium-driver.patch for Mesa 11.2.2 to 18.3.6 and 25.0.7 (Mesa 26.3.1: in its OSMesa frontend, patches/mesa-26.3.1/osmesa)
 #llvmpipe-pack-saturate.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: saturating packs on every architecture)
 #hidden-internals.patch only for Mesa 25.0.7 and 26.3.1 (glapi's internal globals and Gallium's debug wrappers hidden: never exported by what links OSMesa)
 #osmesa-meson.patch only for Mesa 26.3.1 (build the OSMesa frontend again, removed in Mesa 25.1, see below)
@@ -899,9 +918,11 @@ echo "* applying patches..."
 #osmesa-flush-in-begin-end.patch only for Mesa 25.0.7 and 26.3.1 (mesa: on Windows, glFlush between glBegin and glEnd is an error, as elsewhere; the no-op was for opengl32.dll, which OSMesa isn't loaded through)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
-#scons-llvm-3-9-libs.patch still valid with Mesa 17.0.3
-#swr-sched.patch still valid with Mesa 17.0.3
-#disable_shader_cache.patch still valid with Mesa 17.1.6 and should be applied on Mavericks and earlier (may be fixed later, check https://trac.macports.org/ticket/54638#comment:8)
+#scons-llvm-3-9-libs.patch for Mesa 13.0.6 to 18.3.6
+#swr-sched.patch for Mesa 17.0.7 to 18.3.6
+#disable_shader_cache.patch for Mesa 17.1.10 to 18.3.6, on Mavericks and earlier (https://trac.macports.org/ticket/54638#comment:8)
+#gallium_llvm.patch, gallivm_math_h.patch, scons-swr-cc-arch.patch for Mesa 17.1.10 to 18.3.6
+#msys2_scons_fix.patch for Mesa 13.0.6 to 18.3.6
 #osmesa-gl-DispatchTSD.patch still valid with Mesa 17.1.10
 #osmesa-configure-ac.patch still valid with Mesa 17.1.10
 
@@ -1084,7 +1105,7 @@ fi
 # (Mesa 25.1 and later have no glapi_getproc.c)
 if [ -f src/mapi/glapi/glapi_getproc.c ]; then
     echo "* fixing src/mapi/glapi/glapi_getproc.c..."
-    # functions in the dispatch table sre not stored with the mgl prefix
+    # functions in the dispatch table are not stored with the mgl prefix
     sed -i.bak -e 's/MANGLE/MANGLE_disabled/' src/mapi/glapi/glapi_getproc.c
 fi
 
@@ -1783,7 +1804,7 @@ exit
 # Configuring osmesa 9.2.2:
 # http://www.paraview.org/Wiki/ParaView/ParaView_And_Mesa_3D#OSMesa.2C_Mesa_without_graphics_hardware
 
-# MESA_GL_VERSION_OVERRIDE an OSMesa should not be used before Mesa 11.2,
+# MESA_GL_VERSION_OVERRIDE with OSMesa should not be used before Mesa 11.2,
 # + patch for earlier versions:
 # https://cmake.org/pipermail/paraview/2015-December/035804.html
 # patch: http://public.kitware.com/pipermail/paraview/attachments/20151217/4854b0ad/attachment.bin

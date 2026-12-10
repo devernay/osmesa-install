@@ -51,7 +51,7 @@ jobs:
     name: macOS (MacPorts), Mesa ${{ matrix.mesa }}
     runs-on: macos-15
     # weekly runs often find the caches evicted (GitHub drops caches unused for 7 days): LLVM
-    # 6.0.1 and MacPorts are then built cold
+    # (6.0.1 or 19.1.7) and MacPorts are then built cold
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -132,7 +132,7 @@ jobs:
     name: Linux ${{ matrix.arch }} (Rocky 9, gcc-toolset-14), Mesa ${{ matrix.mesa }}
     runs-on: ${{ matrix.runner }}
     container: rockylinux:9
-    # about 15 min with release.yml's cached LLVM, 60 min when LLVM is built
+    # about 5 min with release.yml's cached LLVM, 60 min when LLVM is built
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -179,7 +179,7 @@ jobs:
   windows-mesa26:
     name: Windows (MSYS2 UCRT64), Mesa 26.3.1
     runs-on: windows-2025
-    # about 15 min with release.yml's cached LLVM; building LLVM takes 1.5-2 h
+    # about 10 min with release.yml's cached LLVM; building LLVM takes 1.5-2 h
     timeout-minutes: 240
     defaults:
       run:
@@ -240,7 +240,7 @@ jobs:
   windows-msvc-mesa26:
     name: Windows x86_64 (MSVC, /MD), Mesa 26.3.1
     runs-on: windows-2025
-    # about 20 min with release.yml's cached LLVM, plus about 70 min when LLVM is built
+    # about 10 min with release.yml's cached LLVM, plus about 70 min when LLVM is built
     timeout-minutes: 300
     defaults:
       run:
@@ -295,7 +295,7 @@ jobs:
   windows-clang-cl:
     name: Windows x86_64 (clang-cl, /MT), Mesa 25.0.7
     runs-on: windows-2025
-    # about 20 min with release.yml's cached LLVM, plus about 70 min when LLVM is built
+    # about 5 min with release.yml's cached LLVM, plus about 70 min when LLVM is built
     timeout-minutes: 300
     defaults:
       run:
