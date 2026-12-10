@@ -209,7 +209,8 @@ if [ "$osname" = Darwin ]; then
         osmesadriver=3
     fi
     # We want at least Xcode 9 (LLVM 4, macOS 10.12) to compile LLVM 4 or 6.
-    # On anything older than macOS 10.12, let us require a stable version of MacPorts clang.
+    # On anything older than macOS 10.12, use a stable version of MacPorts clang if there is one;
+    # without it, carry on with Xcode's compiler (e.g. gcc and LLVM 3.4.2 on 10.6, or softpipe).
     if [ "$osver" -lt 16 ]; then
         # On Snow Leopard, libc++ is installed by MacPorts (see https://trac.macports.org/wiki/LibcxxOnOlderSystems)
         if [[ $(type -P clang-mp-9.0) ]]; then
@@ -217,8 +218,8 @@ if [ "$osname" = Darwin ]; then
             CXX=clang++-mp-9.0
             OSDEMO_LD="clang++-mp-9.0 -stdlib=libc++"
         else
-            echo "Error: Please install MacPorts and clang 9 using the following command:"
-            echo "sudo port install clang-9.0"
+            echo "Warning: MacPorts clang 9 was not found, using $CC: LLVM 4 and later may not build."
+            echo "Install it with: sudo port install clang-9.0"
         fi
     fi
 fi
@@ -803,7 +804,7 @@ fi
 if version_gt $("$llvmconfigbinary" --version) 6.0.1 && version_gt 19.0.0 "$mesaversion"; then
     echo "Building for an unsupported combination of Mesa/LLVM."
     echo "LLVM 6.0.1 is the best option for Mesa 18.x."
-    echo "LLVM 9.0.1 and later hang when running osdemo16 with Mesa up to 18.1.8."
+    echo "LLVM 9.0.1 and later hang when running osdemo16 with Mesa up to 18.2.8."
     echo "LLVM 15 and greater will NOT work, because of:"
     echo " - https://discourse.llvm.org/t/rfc-remove-most-constant-expressions/63179/11 (LLVM 15)"
     echo " - https://llvm.org/docs/OpaquePointers.html#frontends (LLVM 16)"
@@ -877,7 +878,6 @@ echo "* applying patches..."
 #add_pi.patch for Mesa 11.1.4 to 18.3.6 (not 12.0.6)
 #gallium-once-flag.patch only for Mesa < 12.0.1
 #gallium-osmesa-threadsafe.patch for Mesa 11.1.4 to 18.3.6
-#glapi-getproc-mangled.patch for Mesa 11.1.2 and 11.2.0, no longer in patches/
 #install-GL-headers.patch for Mesa 12.0.6 to 18.3.6
 #lp_scene-safe.patch for Mesa 11.1.4 to 18.3.6
 #mesa-glversion-override.patch only for Mesa 11.1.4 (OSMesaCreateContextAttribs' profile and version attributes)
@@ -920,6 +920,7 @@ echo "* applying patches..."
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch for Mesa 13.0.6 to 18.3.6
 #swr-sched.patch for Mesa 17.0.7 to 18.3.6
+#swrast-makecurrentnull.patch for Mesa 11.2.2 and 12.0.6 (Mesa 13.0 has the fix)
 #disable_shader_cache.patch for Mesa 17.1.10 to 18.3.6, on Mavericks and earlier (https://trac.macports.org/ticket/54638#comment:8)
 #gallium_llvm.patch, gallivm_math_h.patch, scons-swr-cc-arch.patch for Mesa 17.1.10 to 18.3.6
 #msys2_scons_fix.patch for Mesa 13.0.6 to 18.3.6
@@ -930,7 +931,6 @@ PATCHES="\
 add_pi.patch \
 gallium-once-flag.patch \
 gallium-osmesa-threadsafe.patch \
-glapi-getproc-mangled.patch \
 install-GL-headers.patch \
 lp_scene-safe.patch \
 mesa-glversion-override.patch \
@@ -938,6 +938,7 @@ osmesa-gallium-driver.patch \
 hidden-internals.patch \
 redefinition-of-typedef-nirshader.patch \
 scons25.patch \
+swrast-makecurrentnull.patch \
 scons-llvm-3-9-libs.patch \
 swr-sched.patch \
 scons-swr-cc-arch.patch \
@@ -1021,7 +1022,6 @@ if [ "$osname" = Darwin ]; then
     static-strndup.patch \
     no-missing-prototypes-error.patch \
     o-cloexec.patch \
-    patch-include-GL-mesa_glinterop_h.diff \
     missing_clock_gettime.patch \
     "
     if [ "$mesonbuild" = 0 ]; then
@@ -1554,6 +1554,14 @@ EOF
 else
     echo "Error: cannot figure out build system"
     exit 1
+fi
+
+# mangled build: osmesa.pc also gives -DUSE_MGL_NAMESPACE, so that GL/gl.h includes GL/gl_mangle.h,
+# which renames gl* to mgl* (as the release archives' osmesa.pc and CMake config do)
+pcfile="$osmesaprefix/lib/pkgconfig/osmesa.pc"
+if [ "$mangled" = 1 ] && [ -f "$pcfile" ] && ! grep -q '^Cflags:.*USE_MGL_NAMESPACE' "$pcfile"; then
+    sed -e 's/^Cflags:.*/& -DUSE_MGL_NAMESPACE/' -i.bak "$pcfile"
+    rm -f "$pcfile.bak"
 fi
 
 cd ..

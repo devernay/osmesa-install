@@ -39,7 +39,7 @@ What the patch changes:
 The same kind of fix for the other drivers:
 
 - `lp_scene-safe.patch`: llvmpipe's `lp_scene_end_rasterization()` returns early when `scene` is `NULL`, which can happen when a context is unbound or destroyed while no scene is active.
-- `swrast-makecurrentnull.patch` would give the classic (non-Gallium) OSMesa driver `src/mesa/drivers/osmesa/osmesa.c` the same `OSMesaMakeCurrent(NULL, ...)` behavior (release the current context instead of only returning `GL_FALSE`). It is in `patches/mesa-11.2.2/` to `patches/mesa-18.3.6/` but not in the script's `PATCHES` list, so it is not applied.
+- `swrast-makecurrentnull.patch` (Mesa 11.2.2 and 12.0.6): the classic (non-Gallium) OSMesa driver `src/mesa/drivers/osmesa/osmesa.c` gets the same `OSMesaMakeCurrent(NULL, ...)` behavior: release the current context instead of only returning `GL_FALSE`. Mesa 13.0 and later do this when both the context and the buffer are `NULL`.
 
 ## 2. Living in the same process as the system OpenGL ("mangling")
 

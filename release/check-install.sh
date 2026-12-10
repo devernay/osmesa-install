@@ -1,7 +1,7 @@
 #!/bin/bash
 # Check an OSMesa installation made by osmesa-install.sh (static, mangled) and its test programs, as
 # the CI and release builds need it:
-# - mangled: no gl*/glu* functions, only mgl*/mglu*;
+# - mangled: no gl*/glu* functions, only mgl*/mglu*, and osmesa.pc gives -DUSE_MGL_NAMESPACE;
 # - zlib (Mesa's shader cache): on macOS and Linux the system's is used and no copy is bundled; on
 #   Windows (no shader cache) it is neither used nor bundled;
 # - hidden internals (Mesa versions with patches/mesa-<version>/hidden-internals.patch; ELF and
@@ -51,6 +51,7 @@ for a in "$osmesa" "$glu"; do test -s "$a" || err "$a is missing or empty"; done
 [ "$(count "$osmesa" " T ${sym}mgl[A-Z]")" -gt 1000 ] || err "libMangledOSMesa32.a lacks the mgl* functions"
 [ "$(count "$glu" " T ${sym}glu[A-Z]")" = 0 ] || err "libMangledGLU.a defines glu* functions"
 [ "$(count "$glu" " T ${sym}mglu[A-Z]")" -gt 10 ] || err "libMangledGLU.a lacks the mglu* functions"
+grep -q '^Cflags:.*-DUSE_MGL_NAMESPACE' "$lib/pkgconfig/osmesa.pc" || err "osmesa.pc doesn't give -DUSE_MGL_NAMESPACE"
 
 # zlib
 if [ "$os" = windows ]; then

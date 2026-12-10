@@ -10,7 +10,7 @@ The static library (`libMangledOSMesa32.a`, the default) needs more LLVM compone
 ```
 (or use `pkg-config --static --libs osmesa`). Mesa 26.3.1 also needs `lto`, and `all-targets` on macOS.
 
-Compile with `-DUSE_MGL_NAMESPACE` (mangled builds, the default), so that `GL/gl.h` uses the `mgl*` names: the archives' `osmesa.pc` and CMake config add it, the `osmesa.pc` that the script installs doesn't. With an archive (`<dir>` is its top-level directory), use one of:
+Compile with `-DUSE_MGL_NAMESPACE` (mangled builds, the default), so that `GL/gl.h` uses the `mgl*` names: `osmesa.pc` (the archives' and the script's) and the archives' CMake config add it. With an archive (`<dir>` is its top-level directory), use one of:
 - `PKG_CONFIG_PATH=<dir>/osmesa/lib/pkgconfig pkg-config --static --cflags --libs osmesa`;
 - `-I<dir>/osmesa/include -DUSE_MGL_NAMESPACE -L<dir>/osmesa/lib -L<dir>/llvm/lib` followed by the contents of `link-flags.txt`;
 - CMake: `find_package(OSMesa CONFIG)` with `OSMesa_DIR` set to `<dir>/osmesa/lib/cmake/OSMesa`, which defines the imported targets `OSMesa::OSMesa` and `OSMesa::GLU`.
