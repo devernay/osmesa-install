@@ -1363,7 +1363,7 @@ elif [ "$use_meson" = 1 ]; then
     # (deprecated in Mesa 25.1, where it does nothing)
     if version_gt "$mesaversion" 25.0.99; then mesonopts=${mesonopts/-Dshared-glapi=disabled/}; fi
     # the on-disk shader cache is compiled in but off by default: a program using OSMesa opts in at
-    # run time (MESA_SHADER_CACHE_DISABLE=false, MESA_SHADER_CACHE_DIR), see the README. It needs
+    # run time (MESA_SHADER_CACHE_DISABLE=false, MESA_SHADER_CACHE_DIR), see USING.md. It needs
     # zlib. Mesa (25.0.7 and 26.3.1) refuses the shader cache on Windows: no cache and no zlib
     # there.
     if [ "$shadercache" = 1 ]; then

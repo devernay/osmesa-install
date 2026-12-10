@@ -3,7 +3,7 @@
 # (arm64 and x86_64, MACOSX_DEPLOYMENT_TARGET=14.0) in throwaway macOS 14 Sonoma tart VMs (not the
 # macos15 ones, whose osdemo test needs macOS 15), and optionally upload them to the GitHub release
 # made by .github/workflows/release.yml with the repository variable CI_MACOS_ON_VM=1 (which then
-# builds and publishes only Windows and Linux). See "Making a release" in README.md.
+# builds and publishes only Windows and Linux). See release/README.md.
 #
 # Usage: release/macos-vm.sh [--upload] [TAG]
 #   TAG: osmesa-mesa-<mesa version>-llvm-<llvm version>[-r<N>] (default: the versions in release.yml,

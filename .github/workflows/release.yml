@@ -47,7 +47,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths: ['.github/workflows/release.yml', '.github/macports-mesa25.yaml', 'release/**', 'patches/piglit-*/**',
-            'patches/mesa-25.0.7/**', 'osdemo/**']
+            'patches/mesa-25.0.7/**', 'osdemo/**', '!release/**.md']
   workflow_dispatch:
 
 permissions:
