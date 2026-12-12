@@ -3,7 +3,9 @@ name: build
 # Per change: one Linux, one Windows (MSYS2 UCRT64) and one macOS build, all of Mesa 25.0.7
 # (policy for all Natron-related repos).
 # - Pushes run CI only on master and tags; feature branches run through their pull request (not on
-#   every push, and not twice). Draft pull requests don't run CI. Doc-only changes don't run CI.
+#   every push, and not twice). Draft pull requests and pull requests labelled ci:skip (tested
+#   locally) don't run CI, nor do changes to files this workflow doesn't use (docs, release/,
+#   piglit, other Mesa and LLVM versions' patches). Removing ci:skip starts no run: push again.
 # - Superseded runs are cancelled, except for tags.
 # - macOS arm64 runners are scarce: macOS starts only once Linux and Windows have passed, and merging
 #   only requires Linux and Windows. macOS (and Mesa 18.3.6) are also built by extended.yml, weekly
@@ -16,10 +18,17 @@ on:
   push:
     branches: [master]
     tags: ['*']
-    paths-ignore: ['**.md']
+    # Only the files this workflow builds or runs: not the docs, other Mesa and LLVM versions'
+    # patches (extended.yml builds Mesa 18.3.6 and 26.3.1 weekly), release/ (but check-install.sh),
+    # piglit, or the other workflows. (Tag pushes ignore path filters.)
+    paths: &paths ['**', '!**.md', '!LICENSE', '!.gitignore', '!patches/mesa-*/**', 'patches/mesa-25.0.7/**',
+                   '!patches/llvm-*/**', 'patches/llvm-19.1.7/**',
+                   '!patches/piglit-*/**', '!release/**', 'release/check-install.sh',
+                   '!.github/workflows/release.yml', '!.github/workflows/extended.yml',
+                   '!.github/macports-mesa18.yaml']
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: ['**.md']
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -41,8 +50,8 @@ env:
 jobs:
   linux:
     name: Linux (Ubuntu 24.04), Mesa 25.0.7
-    # no CI for draft pull requests
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # no CI for draft pull requests, or with the ci:skip label
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci:skip'))
     runs-on: ubuntu-24.04
     # about 5 min with a cached LLVM, 35 min when LLVM is built
     timeout-minutes: 90
@@ -95,7 +104,7 @@ jobs:
 
   windows:
     name: Windows (MSYS2 UCRT64), Mesa 25.0.7
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci:skip'))
     runs-on: windows-2025
     # about 8 min with release.yml's cached LLVM; building LLVM takes 1.5-2 h
     timeout-minutes: 240
@@ -174,7 +183,7 @@ jobs:
     # macOS arm64 runners are scarce: start only once Linux and Windows have passed.
     # Merging only requires Linux and Windows; extended.yml also builds macOS weekly and on demand.
     needs: [linux, windows]
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci:skip'))
     runs-on: macos-15
     # about 5 min with cached MacPorts and LLVM, 35 min when LLVM is built
     timeout-minutes: 90
