@@ -369,13 +369,16 @@ jobs:
       matrix:
         include:
           - {arch: x86_64, msystem: UCRT64, platform: ucrt64, runner: windows-2025, compilers: 'gcc:p binutils:p', cc: gcc, cxx: g++}
-          - {arch: aarch64, msystem: CLANGARM64, platform: clangarm64, runner: windows-11-arm, compilers: 'clang:p lld:p', cc: clang, cxx: clang++}
-    timeout-minutes: 360 # about 10 min, plus LLVM if its cache is missing
+          # wgl: also Mesa's WGL opengl32.dll, unmangled (WGL=1 MANGLED=0), as WGL_NAME.zip: a
+          # software OpenGL for Natron's Windows ARM64 package (Natron#2847)
+          - {arch: aarch64, msystem: CLANGARM64, platform: clangarm64, runner: windows-11-arm, compilers: 'clang:p lld:p', cc: clang, cxx: clang++, wgl: true}
+    timeout-minutes: 360 # about 10 min (+10 for the WGL build), plus LLVM if its cache is missing
     defaults:
       run:
         shell: msys2 {0}
     env:
       NAME: osmesa-install-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-windows-${{ matrix.platform }}-${{ matrix.arch }}
+      WGL_NAME: mesa-wgl-${{ github.ref_type == 'tag' && github.ref_name || 'osmesa-mesa-25.0.7-llvm-19.1.7' }}-windows-${{ matrix.platform }}-${{ matrix.arch }}
     steps:
       - name: No CRLF in the checkout (scripts)
         shell: bash # before MSYS2 is set up
@@ -403,7 +406,7 @@ jobs:
           update: true
           cache: true
           install: >-
-            make patch diffutils tar xz curl bison flex autoconf automake libtool
+            make patch diffutils tar xz curl bison flex autoconf automake libtool zip
           pacboy: >-
             ${{ matrix.compilers }} pkgconf:p cmake:p meson:p ninja:p
             python:p python-mako:p python-yaml:p python-packaging:p
@@ -434,11 +437,33 @@ jobs:
         timeout-minutes: 20 # a backstop: run-with-hang-dump.sh ends a hung osmesa_unload_test
         if: steps.published.outputs.published != 'true'
         run: bash release/test-linkflags.sh "out/$NAME.tar.xz" ${{ matrix.cc }} ${{ matrix.cxx }} -static
+      # the WGL opengl32.dll: a second, unmangled Mesa build (OSMesa only, the cached LLVM). If it
+      # fails, the job's tar.xz isn't published either: a re-run of the tag then builds both
+      - name: Build the WGL opengl32.dll
+        if: matrix.wgl && steps.published.outputs.published != 'true'
+        run: |
+          llvm="$PWD/llvm-$CI_LLVM_VERSION"
+          mkdir -p build-wgl "$HOME/mesa-wgl"
+          cd build-wgl
+          env OSMESA_VERSION=$CI_MESA_VERSION LLVM_VERSION=$CI_LLVM_VERSION OSMESA_PREFIX="$HOME/mesa-wgl" LLVM_PREFIX="$llvm" \
+              WGL=1 MANGLED=0 BUILD_GLU=0 BUILD_OSDEMO=0 \
+              CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} PYTHON="$MSYSTEM_PREFIX/bin/python3" MKJOBS=$(nproc) \
+              bash ../osmesa-install.sh
+      # architecture, gl* exports, only Windows system DLLs, a WGL context with llvmpipe (osdemo/wgl_test.c)
+      - name: Check and package the WGL opengl32.dll
+        if: matrix.wgl && steps.published.outputs.published != 'true'
+        run: CC=${{ matrix.cc }} bash release/wgl-package.sh "$HOME/mesa-wgl" build-wgl ${{ matrix.arch }} "out/$WGL_NAME.zip"
       - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request' && steps.published.outputs.published != 'true'
         with:
           name: ${{ env.NAME }}
           path: out/${{ env.NAME }}.tar.xz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: matrix.wgl && github.event_name != 'pull_request' && steps.published.outputs.published != 'true'
+        with:
+          name: ${{ env.WGL_NAME }}
+          path: out/${{ env.WGL_NAME }}.zip
           if-no-files-found: error
       - name: Upload the hang dumps (release/run-with-hang-dump.sh)
         if: failure()
@@ -687,12 +712,23 @@ jobs:
             p=${f#assets/osmesa-install-$TAG-}; p=${p%.tar.xz}
             if bash release/published.sh "$TAG" "$p"; then rm -f "$f"; fi
           done
+          # the WGL zips (not release platforms): the same, by name
+          for f in assets/*.zip; do
+            [ -e "$f" ] || continue
+            u="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/${f#assets/}"
+            if curl -fsSIL --retry 3 --max-time 60 -o /dev/null "$u" &&
+               curl -fsSIL --retry 3 --max-time 60 -o /dev/null "$u.sha256"; then rm -f "$f"; fi
+          done
+          set --
+          for f in assets/*.tar.xz assets/*.zip; do
+            if [ -e "$f" ]; then set -- "$@" "$f"; fi
+          done
           # none left: fine if they are all in the release already
-          if ! ls assets/*.tar.xz 2>/dev/null; then
+          if [ $# = 0 ]; then
             bash release/published.sh "$TAG" 'windows-*' || { echo "::error::no Windows archive was built"; exit 1; }
             exit 0
           fi
-          bash release/publish.sh "$TAG" assets/*.tar.xz
+          bash release/publish.sh "$TAG" "$@"
 
   publish-linux:
     name: Publish, Linux

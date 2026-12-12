@@ -39,7 +39,7 @@ cd "$check"
 archives() { # the release's archives, sorted (fails if the release can't be read)
     local names
     names=$(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name') || return 1
-    echo "$names" | grep '\.tar\.xz$' | sort || true
+    echo "$names" | grep -E '\.(tar\.xz|zip)$' | sort || true
 }
 
 # another finalize.sh (e.g. the workflow's and macos-vm.sh's) may add archives meanwhile: redo

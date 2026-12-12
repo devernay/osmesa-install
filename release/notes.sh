@@ -24,9 +24,10 @@ NOTES
 echo "$platform_table" | while IFS='|' read -r p desc; do
     echo "| \`osmesa-install-$tag-$p.tar.xz\` | $desc |"
 done
+echo "| \`mesa-wgl-$tag-windows-clangarm64-aarch64.zip\` | Windows 11 on ARM: Mesa's software OpenGL, \`opengl32.dll\` and \`libgallium_wgl.dll\` (WGL, llvmpipe, unmangled), only Windows system DLLs; put both next to a program |"
 cat <<NOTES
 
-Each archive has one top-level directory with \`osmesa/include/\`, \`osmesa/lib/\` (\`libMangledOSMesa32.a\`, \`libMangledGLU.a\`), \`osmesa/lib/pkgconfig/osmesa.pc\` (relocatable; \`Libs.private\` lists the LLVM and system libraries), \`osmesa/lib/cmake/OSMesa/\` (\`find_package(OSMesa CONFIG)\`), \`llvm/bin/llvm-config\`, \`llvm/lib/libLLVM*.a\`, \`link-flags.txt\`, \`licenses/\` and a \`README.txt\` with the build flags. The MSVC archives (\`windows-msvc-*\`) have \`MangledOSMesa32.lib\`, \`MangledGLU.lib\` and the \`LLVM*.lib\` OSMesa needs instead, with \`link-flags.txt\` for \`link.exe\` and no pkg-config file: use them with the same CRT as their name (\`/MT\` or \`/MD\`). Verify downloads with \`<archive>.sha256\` or \`SHA256SUMS\` (\`sha256sum -c\`, or \`shasum -a 256 -c\` on macOS).
+Each \`osmesa-install-*\` archive has one top-level directory with \`osmesa/include/\`, \`osmesa/lib/\` (\`libMangledOSMesa32.a\`, \`libMangledGLU.a\`), \`osmesa/lib/pkgconfig/osmesa.pc\` (relocatable; \`Libs.private\` lists the LLVM and system libraries), \`osmesa/lib/cmake/OSMesa/\` (\`find_package(OSMesa CONFIG)\`), \`llvm/bin/llvm-config\`, \`llvm/lib/libLLVM*.a\`, \`link-flags.txt\`, \`licenses/\` and a \`README.txt\` with the build flags. The MSVC archives (\`windows-msvc-*\`) have \`MangledOSMesa32.lib\`, \`MangledGLU.lib\` and the \`LLVM*.lib\` OSMesa needs instead, with \`link-flags.txt\` for \`link.exe\` and no pkg-config file: use them with the same CRT as their name (\`/MT\` or \`/MD\`). Verify downloads with \`<archive>.sha256\` or \`SHA256SUMS\` (\`sha256sum -c\`, or \`shasum -a 256 -c\` on macOS).
 
 Each archive is added as soon as its platform is built and checked; the release is a pre-release until every platform is there.
 NOTES
