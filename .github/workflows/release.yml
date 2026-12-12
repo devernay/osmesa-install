@@ -36,7 +36,7 @@ name: release
 #   release and publishes them, as for a tag push.
 # - Pull requests changing this workflow, release/ (not its .md files), .github/macports-mesa25.yaml, the patches of the
 #   released Mesa, the piglit patches or osdemo/ (test programs): build and check everything
-#   (piglit included), upload nothing.
+#   (piglit included), upload nothing; not for drafts or pull requests labelled ci:skip.
 #   For an osmesa-install.sh change that affects the build or its PATCHES list (which
 #   release/windows-msvc-build.sh also reads), run the workflow by hand on the branch.
 #   (patches/mesa-<version> follows CI_MESA_VERSION.)
@@ -74,7 +74,7 @@ jobs:
   llvm-macos:
     name: LLVM, macOS ${{ matrix.arch }} (target ${{ matrix.target }})
     # with CI_MACOS_ON_VM=1, not on tags: the macOS release archives are built by release/macos-vm.sh
-    if: (github.ref_type != 'tag' || vars.CI_MACOS_ON_VM != '1') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: (github.ref_type != 'tag' || vars.CI_MACOS_ON_VM != '1') && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci:skip')))
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     strategy:
@@ -127,7 +127,7 @@ jobs:
 
   llvm-windows:
     name: LLVM, Windows ${{ matrix.arch }} (MSYS2 ${{ matrix.msystem }})
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci:skip'))
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -186,7 +186,7 @@ jobs:
 
   llvm-windows-msvc:
     name: LLVM, Windows ${{ matrix.arch }} (MSVC, /${{ matrix.crt == 'mt' && 'MT' || 'MD' }})
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci:skip'))
     runs-on: ${{ matrix.runner }}
     # about 70 min on a Windows runner
     timeout-minutes: 300
@@ -243,7 +243,7 @@ jobs:
   llvm-linux:
     name: LLVM, Linux ${{ matrix.arch }} (Rocky 9, gcc-toolset-14)
     # with CI_LINUX_LOCAL=1, not on tags: the Linux release archives are built by release/linux-local.sh
-    if: (github.ref_type != 'tag' || vars.CI_LINUX_LOCAL != '1') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: (github.ref_type != 'tag' || vars.CI_LINUX_LOCAL != '1') && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci:skip')))
     runs-on: ${{ matrix.runner }}
     container: rockylinux:9
     timeout-minutes: 180
