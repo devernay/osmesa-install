@@ -23,6 +23,9 @@
 # - BUILD_OSDEMO: try to compile and run osdemo (0/1, 1 by default)
 # - MANGLED: build a mangled OSMesa and GLU (function names start with mgl instead of gl) (0/1, 1 by default)
 # - SHARED: build shared OSMesa libraries (0/1, 0 by default)
+# - WGL: also keep Mesa's WGL opengl32.dll and libgallium_wgl.dll in OSMESA_PREFIX/bin, a software
+#   OpenGL that replaces the system's opengl32.dll (0/1, 0 by default; MSYS2 meson builds, with
+#   MANGLED=0, since a mangled opengl32.dll exports mgl* names)
 # - OSMESA_DRIVER: 1: classic swrast (Mesa < 21), 2: softpipe, 3: llvmpipe, 4: swr (Mesa < 22, not
 #   on macOS; 4 means llvmpipe on macOS and with Mesa 22 and later) (4 by default, see osmesadriver below)
 # - LLVM_VERSION: the LLVM to build (19.1.7 for Mesa 19 and later, 6.0.1 for older Mesa by default)
@@ -86,6 +89,8 @@ osmesadriver=${OSMESA_DRIVER:-4}
 mangled="${MANGLED:-1}"
 # do we want to build shared libs?
 shared="${SHARED:-0}"
+# do we keep Mesa's WGL opengl32.dll (MSYS2)?
+wgl="${WGL:-0}"
 # the prefix to the LLVM installation
 llvmprefix="${LLVM_PREFIX:-/opt/llvm}"
 # do we want to build the proper LLVM static libraries too? or are they already installed ?
@@ -347,6 +352,16 @@ if [ "$buildosmesa" = 1 ] && [ "$mesonbuild" = 1 ]; then
         Msys*|MSYS*|MINGW*)
             if [ "$shared" = 1 ]; then
                 echo "Error: SHARED=1 is not supported yet with Mesa $mesaversion on Windows (use the static library)"
+                exit 1
+            fi
+            if [ "$wgl" = 1 ] && [ "$mangled" = 1 ]; then
+                echo "Error: WGL=1 needs MANGLED=0 (a mangled opengl32.dll exports mgl* names)"
+                exit 1
+            fi
+            ;;
+        *)
+            if [ "$wgl" = 1 ]; then
+                echo "Error: WGL=1 is only for MSYS2 builds (Mesa's WGL opengl32.dll)"
                 exit 1
             fi
             ;;
@@ -1449,6 +1464,18 @@ elif [ "$use_meson" = 1 ]; then
             echo "* no zlib.h in the SDK ($zlibheader): meson looks for zlib itself"
         fi
     fi
+    if [ "$wgl" = 1 ]; then
+        # Mesa links MSYS2's regex library (libsystre-0.dll) if it finds one, only for driconf's
+        # application matching (src/util/xmlconfig.c), which Windows doesn't use: build without it
+        # (NO_REGEX, as with MSVC), so that the WGL DLLs only need Windows system DLLs
+        if grep -q "find_library('regex', required : false)" meson.build; then
+            sed -e "s/meson.get_compiler('c').find_library('regex', required : false)/dependency('', required : false)/" \
+                -i.bak meson.build
+            rm -f meson.build.bak
+        else
+            echo "Warning: WGL=1: no regex lookup to disable in meson.build"
+        fi
+    fi
     rm -rf build-meson
     env CC="$CC" CXX="$CXX" CFLAGS="$CFLAGS $mesonflags" CXXFLAGS="$CXXFLAGS $mesonflags" LDFLAGS="${LDFLAGS:-} $llvmdepldflags" \
         PKG_CONFIG_PATH="$mesonpkgconfigpath" \
@@ -1516,9 +1543,16 @@ elif [ "$use_meson" = 1 ]; then
             ranlib "$osmesaprefix/lib/lib$osmesalib.a"
         fi
         rm -f "$osmesaprefix/lib/"libOSMesa.*dylib "$osmesaprefix/lib/"libOSMesa.so* \
-            "$osmesaprefix/bin/"osmesa*.dll "$osmesaprefix/lib/"libosmesa*.dll.a \
-            "$osmesaprefix/bin/"opengl32.dll "$osmesaprefix/lib/"libopengl32*.dll.a \
-            "$osmesaprefix/bin/"libgallium_wgl.dll "$osmesaprefix/lib/"libgallium_wgl*.dll.a
+            "$osmesaprefix/bin/"osmesa*.dll "$osmesaprefix/lib/"libosmesa*.dll.a
+        # Mesa's WGL target (MSYS2): only kept with WGL=1
+        if [ "$wgl" = 1 ]; then
+            for f in opengl32.dll libgallium_wgl.dll; do
+                [ -f "$osmesaprefix/bin/$f" ] || { echo "Error: WGL=1, but Mesa installed no $f"; exit 1; }
+            done
+        else
+            rm -f "$osmesaprefix/bin/"opengl32.dll "$osmesaprefix/lib/"libopengl32*.dll.a \
+                "$osmesaprefix/bin/"libgallium_wgl.dll "$osmesaprefix/lib/"libgallium_wgl*.dll.a
+        fi
         # pkg-config file for the static library
         osmesalibsprivate="-lpthread -lm"
         if [ "$shadercache" = 1 ]; then
