@@ -222,8 +222,6 @@ osmesa)
     for def in src/gallium/targets/osmesa/osmesa.def.in src/gallium/targets/libgl-gdi/opengl32.def.in; do
         if [ -f "$def" ]; then sed -e 's/^gl/mgl/' "$def" > "$def.new" && mv "$def.new" "$def"; fi
     done
-    # (Mesa 25.1 and later have no glapi_getproc.c)
-    if [ -f src/mapi/glapi/glapi_getproc.c ]; then sed -i.bak -e 's/MANGLE/MANGLE_disabled/' src/mapi/glapi/glapi_getproc.c; fi
     # LLVM through our llvm-config: without CMake for meson, it can't find Visual Studio's LLVM
     printf '%s\n' '[binaries]' "llvm-config = '$(win "$llvmconfig")'" "cmake = 'false'" > meson-native.ini
     # osmesa-install.sh's meson options for Windows (no shader cache, no zlib), with cl and the CRT
@@ -243,7 +241,8 @@ osmesa)
     if ! ninja -C build-meson -j "$MKJOBS" > ../mesa-build.log 2>&1; then
         grep -A 25 '^FAILED' ../mesa-build.log | head -n 120; exit 1
     fi
-    echo "warnings: $(grep -c ': warning ' ../mesa-build.log || true)"
+    # cl prints "file(l): warning C4996: ...", clang-cl "file(l,c): warning: ..."
+    echo "warnings: $(grep -cE ': warning[ :]' ../mesa-build.log || true)"
     meson install -C build-meson
     # Mesa doesn't install the GL headers on Windows: copy them, as osmesa-install.sh does
     mkdir -p "$OSMESA_PREFIX/include/GL" "$OSMESA_PREFIX/include/KHR"
