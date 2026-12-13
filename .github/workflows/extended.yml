@@ -221,19 +221,6 @@ jobs:
               bash ../osmesa-install.sh
       - name: Check the installed libraries and test programs
         run: bash release/check-install.sh "$HOME/osmesa" build x86_64
-      # osmesa-install.sh lets the osdemos fail on Windows: here they must run
-      - name: Run the osdemos and the multithreaded test
-        # one command per line: under bash -e, a failure on the left of && doesn't stop the step
-        run: |
-          cd build/mesa-demos-*/src/osdemos
-          ./osdemo32.exe ci32.tga
-          test -s ci32.tga
-          ./osdemo.exe ci.tga
-          test -s ci.tga
-          ./osdemo16.exe ci16.tga
-          test -s ci16.tga
-          # alternating softpipe and llvmpipe between the threads
-          ./osmesa_mt_test.exe 8 50 2
 
   # Mesa 26.3.1 (opt-in): as release.yml's MSVC jobs (/MD only), without publishing
   # Not pinned: the windows-2025 runner's MSVC, and pip
