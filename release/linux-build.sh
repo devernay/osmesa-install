@@ -10,6 +10,7 @@
 #   release/linux-build.sh package NAME ARCH  package out/NAME.tar.xz
 #   release/linux-build.sh test-cmake NAME      test the archive with CMake (find_package(OSMesa))
 #   release/linux-build.sh test-pkgconfig NAME  test the archive with pkg-config
+#   release/linux-build.sh test-linkflags NAME  test the archive with its link-flags.txt (gcc, g++)
 #
 # Environment: CI_MESA_VERSION, CI_LLVM_VERSION (required), LLVM_PREFIX (/root/llvm-$CI_LLVM_VERSION),
 # OSMESA_PREFIX (/root/osmesa), MKJOBS (nproc), BUILDINFO (first line of "Built with" in README.txt).
@@ -132,6 +133,12 @@ test-pkgconfig)
     # shellcheck disable=SC2046
     g++ /tmp/pctest.o -o /tmp/pctest $(pkg-config --static --libs osmesa) -lpthread
     /tmp/pctest 8 20 2
+    ;;
+test-linkflags)
+    # link with the C driver and with the C++ driver, as on macOS and MSYS2 (release/test-linkflags.sh)
+    name=$1
+    toolset
+    bash release/test-linkflags.sh "out/$name.tar.xz" gcc g++
     ;;
 *)
     echo "Error: unknown stage $stage" >&2; exit 1;;

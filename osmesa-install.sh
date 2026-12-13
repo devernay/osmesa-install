@@ -939,8 +939,8 @@ echo "* applying patches..."
 #disable_shader_cache.patch for Mesa 17.1.10 to 18.3.6, on Mavericks and earlier (https://trac.macports.org/ticket/54638#comment:8)
 #gallium_llvm.patch, gallivm_math_h.patch, scons-swr-cc-arch.patch for Mesa 17.1.10 to 18.3.6
 #msys2_scons_fix.patch for Mesa 13.0.6 to 18.3.6
-#osmesa-gl-DispatchTSD.patch still valid with Mesa 17.1.10
-#osmesa-configure-ac.patch still valid with Mesa 17.1.10
+#osmesa-gl-DispatchTSD.patch for Mesa 17.1.10
+#osmesa-configure-ac.patch for Mesa 17.1.10
 
 PATCHES="\
 add_pi.patch \
@@ -1809,11 +1809,12 @@ osdemo_build "$OSDEMO_LD -x c++" osmesa_mt_test "$srcdir/osdemo/osmesa_mt_test.c
 if [ "$mesonbuild" = 1 ]; then
     ./osmesa_mt_test 8 50 $mtdriver || $allowfail
 else
-    # Mesa 18.3.6 with the thread-safety patches can still crash rarely in this test
+    # Mesa 18.3.6 with the thread-safety patches still crashes in about one CI run in three
+    # (8 threads, drivers alternating between threads): see issue #126
     if ! ./osmesa_mt_test 8 50 $mtdriver; then
         echo "Warning: the multithreaded test failed"
         if [ -n "${GITHUB_ACTIONS:-}" ]; then
-            echo "::warning::the multithreaded test failed with Mesa $mesaversion (a known rare crash of Mesa <= 18)"
+            echo "::warning::the multithreaded test failed with Mesa $mesaversion (a known crash of Mesa <= 18, issue #126)"
         fi
     fi
 fi

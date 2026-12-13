@@ -620,6 +620,9 @@ jobs:
       - name: Test the archive with pkg-config (pkg-config --static --cflags --libs osmesa)
         if: steps.published.outputs.published != 'true'
         run: bash release/linux-build.sh test-pkgconfig "$NAME"
+      - name: Test the archive with its link-flags.txt
+        if: steps.published.outputs.published != 'true'
+        run: bash release/linux-build.sh test-linkflags "$NAME"
       # release gate: piglit's OpenGL tests on the archive (release/piglit.sh), compared with Mesa's
       # llvmpipe CI expectations and ours (patches/piglit-*/osmesa-*.txt): new failures fail the job,
       # so the archive isn't published
@@ -669,20 +672,7 @@ jobs:
           path: assets
           merge-multiple: true
       - name: Add the archives to the release
-        run: |
-          # drop the archives whose platform is already in the release: the earlier attempts' artifacts
-          # of a re-run, which may differ from the published ones (publish.sh never replaces one)
-          for f in assets/*.tar.xz; do
-            [ -e "$f" ] || continue
-            p=${f#assets/osmesa-install-$TAG-}; p=${p%.tar.xz}
-            if bash release/published.sh "$TAG" "$p"; then rm -f "$f"; fi
-          done
-          # none left: fine if they are all in the release already
-          if ! ls assets/*.tar.xz 2>/dev/null; then
-            bash release/published.sh "$TAG" 'macos*' || { echo "::error::no macOS archive was built"; exit 1; }
-            exit 0
-          fi
-          bash release/publish.sh "$TAG" assets/*.tar.xz
+        run: bash release/publish-new.sh "$TAG" 'macos*' assets
 
   publish-windows:
     name: Publish, Windows
@@ -704,31 +694,7 @@ jobs:
           path: assets
           merge-multiple: true
       - name: Add the archives to the release
-        run: |
-          # drop the archives whose platform is already in the release: the earlier attempts' artifacts
-          # of a re-run, which may differ from the published ones (publish.sh never replaces one)
-          for f in assets/*.tar.xz; do
-            [ -e "$f" ] || continue
-            p=${f#assets/osmesa-install-$TAG-}; p=${p%.tar.xz}
-            if bash release/published.sh "$TAG" "$p"; then rm -f "$f"; fi
-          done
-          # the WGL zips (not release platforms): the same, by name
-          for f in assets/*.zip; do
-            [ -e "$f" ] || continue
-            u="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/${f#assets/}"
-            if curl -fsSIL --retry 3 --max-time 60 -o /dev/null "$u" &&
-               curl -fsSIL --retry 3 --max-time 60 -o /dev/null "$u.sha256"; then rm -f "$f"; fi
-          done
-          set --
-          for f in assets/*.tar.xz assets/*.zip; do
-            if [ -e "$f" ]; then set -- "$@" "$f"; fi
-          done
-          # none left: fine if they are all in the release already
-          if [ $# = 0 ]; then
-            bash release/published.sh "$TAG" 'windows-*' || { echo "::error::no Windows archive was built"; exit 1; }
-            exit 0
-          fi
-          bash release/publish.sh "$TAG" "$@"
+        run: bash release/publish-new.sh "$TAG" 'windows-*' assets
 
   publish-linux:
     name: Publish, Linux
@@ -749,20 +715,7 @@ jobs:
           path: assets
           merge-multiple: true
       - name: Add the archives to the release
-        run: |
-          # drop the archives whose platform is already in the release: the earlier attempts' artifacts
-          # of a re-run, which may differ from the published ones (publish.sh never replaces one)
-          for f in assets/*.tar.xz; do
-            [ -e "$f" ] || continue
-            p=${f#assets/osmesa-install-$TAG-}; p=${p%.tar.xz}
-            if bash release/published.sh "$TAG" "$p"; then rm -f "$f"; fi
-          done
-          # none left: fine if they are all in the release already
-          if ! ls assets/*.tar.xz 2>/dev/null; then
-            bash release/published.sh "$TAG" 'linux-*' || { echo "::error::no Linux archive was built"; exit 1; }
-            exit 0
-          fi
-          bash release/publish.sh "$TAG" assets/*.tar.xz
+        run: bash release/publish-new.sh "$TAG" 'linux-*' assets
 
   release:
     name: Check the release, and make it a full release if every platform is there

@@ -21,17 +21,8 @@ url="https://github.com/$repo/releases/download/$tag"
 . "$(dirname "$0")/platforms.sh"
 PLATFORMS=${PLATFORMS:-$release_platforms}
 ALLOW_MISSING=${ALLOW_MISSING:-}
-sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
-fetch_uploaded() { # URL FILE: download an asset just uploaded; its URL may not be served yet
-    # (404, which curl's --retry doesn't retry). (The same function is in release/publish.sh.)
-    local try
-    for try in 1 2 3 4 5 6; do
-        curl -fsSL --retry 5 -o "$2" "$1" && return 0
-        [ "$try" = 6 ] || { echo "$(basename "$1") isn't served yet, trying again in 20 s"; sleep 20; }
-    done
-    echo "Error: can't download the uploaded $(basename "$1")" >&2
-    return 1
-}
+# shellcheck source=release/assets.sh
+. "$(dirname "$0")/assets.sh"
 check=$(mktemp -d)
 trap 'rm -rf "$check" || true' EXIT
 cd "$check"

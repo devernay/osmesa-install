@@ -118,6 +118,8 @@ arch -$arch /usr/bin/env MACOSX_DEPLOYMENT_TARGET=$deploymenttarget \
     "macOS $deploymenttarget and later, $arch"
 rm -f "$w/out/$name.buildinfo"
 tar tJf "$w/out/$name.tar.xz" | sed -n 1,40p
+# as in release.yml: link with the archive's link-flags.txt (from the repository's root)
+(cd ../src && arch -$arch /bin/bash release/test-linkflags.sh "$w/out/$name.tar.xz" /usr/bin/clang /usr/bin/clang++)
 echo "guest build $arch: OK"
 GUEST
 cat > "$WORK/out/versions" <<EOF
