@@ -620,6 +620,9 @@ jobs:
       - name: Test the archive with pkg-config (pkg-config --static --cflags --libs osmesa)
         if: steps.published.outputs.published != 'true'
         run: bash release/linux-build.sh test-pkgconfig "$NAME"
+      - name: Test the archive with its link-flags.txt
+        if: steps.published.outputs.published != 'true'
+        run: bash release/linux-build.sh test-linkflags "$NAME"
       # release gate: piglit's OpenGL tests on the archive (release/piglit.sh), compared with Mesa's
       # llvmpipe CI expectations and ours (patches/piglit-*/osmesa-*.txt): new failures fail the job,
       # so the archive isn't published

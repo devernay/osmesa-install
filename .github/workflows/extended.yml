@@ -168,6 +168,8 @@ jobs:
         run: bash release/linux-build.sh test-cmake "$NAME"
       - name: Test the archive with pkg-config
         run: bash release/linux-build.sh test-pkgconfig "$NAME"
+      - name: Test the archive with its link-flags.txt
+        run: bash release/linux-build.sh test-linkflags "$NAME"
       - name: The Mesa commit built
         if: always() && matrix.mesa == 'main'
         run: |

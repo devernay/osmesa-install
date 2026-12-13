@@ -84,6 +84,7 @@ for arch in $ARCHS; do
             bash release/linux-build.sh package "$NAME" "$ARCH"
             bash release/linux-build.sh test-cmake "$NAME"
             bash release/linux-build.sh test-pkgconfig "$NAME"
+            bash release/linux-build.sh test-linkflags "$NAME"
             # the release gate, as in the release workflow (release/piglit.sh); JOBS: the
             # container CPUs (nproc would give the number of host CPUs)
             bash release/piglit.sh deps > /root/piglit-deps.log 2>&1 || { tail -n 30 /root/piglit-deps.log; exit 1; }
