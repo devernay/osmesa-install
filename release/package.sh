@@ -43,10 +43,13 @@ mesaversion=${MESA_VERSION:-$(sed -n 's/^Version: //p' "$osmesaprefix/lib/pkgcon
 # the LLVM components used by Mesa's llvmpipe (see llvm_modules in Mesa's meson.build, and
 # osmesa-install.sh): Mesa 26.3.1 adds lto, and all-targets on macOS
 llvmcomponents="bitwriter engine mcdisassembler mcjit core executionengine scalaropts transformutils instcombine coroutines native passes"
+# -Dshared-glapi=disabled: osmesa-install.sh's option before Mesa 25.1, which deprecated it
+sharedglapi=" -Dshared-glapi=disabled"
 case "$mesaversion" in
     25.[1-9]*|2[6-9].*|[3-9][0-9].*)
         llvmcomponents="$llvmcomponents lto"
         if [ "$(uname)" = Darwin ]; then llvmcomponents="$llvmcomponents all-targets"; fi
+        sharedglapi=
         ;;
 esac
 llvmconfig="$llvmprefix/bin/llvm-config"
@@ -278,7 +281,7 @@ GL/glu_mangle.h.)
 $platformnote
 
 OSMesa build: $osmesabuild
--Dgallium-drivers=llvmpipe,softpipe -Dllvm=enabled -Dshared-llvm=disabled -Dshared-glapi=disabled
+-Dgallium-drivers=llvmpipe,softpipe -Dllvm=enabled -Dshared-llvm=disabled$sharedglapi
 -Dplatforms= (windows on Windows) -Dglx=disabled -Degl=disabled -Dgbm=disabled -Dgles1=disabled
 -Dgles2=disabled -Dvulkan-drivers= -Dzstd=disabled -Dxmlconfig=disabled -Dexpat=disabled
 -Dzlib=enabled -Dshader-cache=enabled -Dshader-cache-default=false (on Windows: -Dzlib=disabled
