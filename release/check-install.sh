@@ -4,8 +4,8 @@
 # - mangled: no gl*/glu* functions, only mgl*/mglu*, and osmesa.pc gives -DUSE_MGL_NAMESPACE;
 # - zlib (Mesa's shader cache): on macOS and Linux the system's is used and no copy is bundled; on
 #   Windows (no shader cache) it is neither used nor bundled;
-# - hidden internals (Mesa versions with patches/mesa-<version>/hidden-internals.patch; ELF and
-#   Mach-O, Windows has no symbol visibility): the mgl*/OSMesa* functions have default visibility
+# - hidden internals (Mesa 25 and later: the versions we build, 25.0.7, 26.3.1 and main, have
+#   hidden-internals.patch; ELF and Mach-O, Windows has no symbol visibility): the mgl*/OSMesa* functions have default visibility
 #   in libMangledOSMesa32.a, and nothing else of Mesa's does, so that a program or shared object
 #   linking it exports nothing else of Mesa's.
 # With ARCH, also:
@@ -63,8 +63,10 @@ fi
 
 # hidden internals: the defined, non-local symbols that a shared object linking the library would
 # export ("BIND NAME"); the listing must work and include the mgl* functions
+# (Mesa 25 and later: the versions we build, 25.0.7, 26.3.1 and main, whose osmesa.pc says e.g.
+# 27.0.0-devel, have hidden-internals.patch)
 version=$(sed -n 's/^Version: //p' "$lib/pkgconfig/osmesa.pc")
-if [ -f "$(dirname "$0")/../patches/mesa-$version/hidden-internals.patch" ] && [ "$os" != windows ]; then
+if [ "${version%%.*}" -ge 25 ] 2>/dev/null && [ "$os" != windows ]; then
     if [ "$os" = macos ]; then
         # nm -m: "external" is default visibility, "private external" and "weak external
         # automatically hidden" are hidden
