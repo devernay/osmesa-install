@@ -68,7 +68,9 @@ if command -v cl >/dev/null; then
 fi
 
 # the system DLLs a test program may need; with /MD, also the Visual C++ runtime and the UCRT
-systemdlls='kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|uuid|ws2_32|psapi|dbghelp|ntdll|bcrypt|synchronization|opengl32|api-ms-win-core-.*'
+# shellcheck source=release/windows-dlls.sh
+. "$(dirname "$0")/windows-dlls.sh"
+systemdlls="$windows_system_dlls|opengl32"
 crtdlls='vcruntime140|vcruntime140_1|msvcp140|msvcp140_[0-9a-z_]*|ucrtbase|api-ms-win-crt-.*'
 
 # check_dlls EXE: EXE only needs Windows system DLLs, and the Visual C++ runtime DLLs if and only if /MD

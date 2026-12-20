@@ -14,6 +14,8 @@ set -eu
 [ $# = 4 ] || { echo "Usage: $0 PREFIX BUILD_DIR ARCH OUT_ZIP" >&2; exit 2; }
 prefix=$1 builddir=$2 arch=$3 out=$4
 dir=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=release/windows-dlls.sh
+. "$dir/windows-dlls.sh"
 err() { echo "wgl-package: error: $*" >&2; exit 1; }
 objdump=$(command -v objdump || command -v llvm-objdump) || err "no objdump"
 case "$arch" in aarch64) a='Aarch64|ARM64';; x86_64) a=x86-64;; *) err "unknown ARCH $arch";; esac
@@ -26,7 +28,7 @@ for f in $dlls; do
     # only Windows system DLLs (and libgallium_wgl.dll, which the program's directory also has)
     dump=$("$objdump" -p "$p") || err "$objdump -p $f failed"
     deps=$(echo "$dump" | sed -n 's/^[[:space:]]*DLL Name: //p' |
-        grep -viE '^(kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|uuid|ws2_32|psapi|dbghelp|ntdll|bcrypt|synchronization|msvcrt|ucrtbase|libgallium_wgl|api-ms-win-.*)\.dll$' || true)
+        grep -viE "^($windows_system_dlls|$mingw_crt_dlls|libgallium_wgl)\\.dll\$" || true)
     [ -z "$deps" ] || err "$f depends on non-system DLLs: $(echo "$deps" | tr '\n' ' ')"
 done
 exports=$("$objdump" -p "$prefix/bin/opengl32.dll") || err "$objdump -p opengl32.dll failed"

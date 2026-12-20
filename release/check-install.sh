@@ -24,6 +24,8 @@
 
 set -eu
 set -o pipefail
+# shellcheck source=release/windows-dlls.sh
+. "$(dirname "$0")/windows-dlls.sh"
 
 [ $# -ge 2 ] || { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 1; }
 lib=$1/lib
@@ -124,7 +126,7 @@ for f in osdemo osdemo16 osdemo32 osmesa_mt_test; do
         # no MSYS2 DLLs
         objdump=$(command -v objdump || command -v llvm-objdump)
         deps=$("$objdump" -p "$p" | sed -n 's/^[[:space:]]*DLL Name: //p' |
-            grep -viE '^(kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|uuid|ws2_32|psapi|dbghelp|ntdll|bcrypt|synchronization|msvcrt|ucrtbase|opengl32|api-ms-win-.*)\.dll$' || true);;
+            grep -viE "^($windows_system_dlls|$mingw_crt_dlls|opengl32)\\.dll\$" || true);;
     esac
     [ -z "$deps" ] || err "$f depends on non-system libraries: $(echo $deps)"
 done

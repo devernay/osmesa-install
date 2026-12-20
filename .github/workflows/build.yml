@@ -19,11 +19,11 @@ on:
     branches: [master]
     tags: ['*']
     # Only the files this workflow builds or runs: not the docs, other Mesa and LLVM versions'
-    # patches (extended.yml builds Mesa 18.3.6 and 26.3.1 weekly), release/ (but check-install.sh),
-    # piglit, or the other workflows. (Tag pushes ignore path filters.)
+    # patches (extended.yml builds Mesa 18.3.6 and 26.3.1 weekly), release/ (but check-install.sh and
+    # the windows-dlls.sh it sources), piglit, or the other workflows. (Tag pushes ignore path filters.)
     paths: &paths ['**', '!**.md', '!LICENSE', '!.gitignore', '!patches/mesa-*/**', 'patches/mesa-25.0.7/**',
                    '!patches/llvm-*/**', 'patches/llvm-19.1.7/**',
-                   '!patches/piglit-*/**', '!release/**', 'release/check-install.sh',
+                   '!patches/piglit-*/**', '!release/**', 'release/check-install.sh', 'release/windows-dlls.sh',
                    '!.github/workflows/release.yml', '!.github/workflows/extended.yml',
                    '!.github/macports-mesa18.yaml']
   pull_request:
