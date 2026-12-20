@@ -84,7 +84,8 @@ case "$osname" in MINGW*|MSYS*)
 esac
 # a path for the native Windows programs that don't get it converted (in arguments like -OUT:PATH)
 win() { if [ "$osname" = Windows ]; then cygpath -m "$1"; else echo "$1"; fi; }
-sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+# shellcheck source=release/assets.sh
+. "$repo/release/assets.sh"
 
 toolset() {
     # gcc-toolset-14's enable script uses unset variables
@@ -273,8 +274,7 @@ do_expectations() {
     mkdir -p "$WORK/dl" "$e"
     if [ ! -f "$t" ] && [ -f "$repo/build/mesa-$v.tar.xz" ]; then t=$repo/build/mesa-$v.tar.xz; fi
     if [ ! -f "$t" ]; then
-        curl -fL --retry 3 -o "$t.part" "https://archive.mesa3d.org/mesa-$v.tar.xz"
-        mv "$t.part" "$t"
+        fetch "https://archive.mesa3d.org/mesa-$v.tar.xz" "$t"
     fi
     echo "$MESA_SHA256  $t" | sha256 -c -
     ci=mesa-$v/src/gallium/drivers/llvmpipe/ci

@@ -38,11 +38,11 @@ archives() { # the release's archives, sorted (fails if the release can't be rea
 for attempt in 1 2 3; do
     assets=$(archives) || { echo "Error: can't read release $tag"; exit 1; }
     [ -n "$assets" ] || { echo "Error: release $tag has no archives"; exit 1; }
-    curl -fsSL --retry 5 -o SHA256SUMS.old "$url/SHA256SUMS" 2>/dev/null || : > SHA256SUMS.old
+    fetch "$url/SHA256SUMS" SHA256SUMS.old 2>/dev/null || : > SHA256SUMS.old
     nochecksum=
     for f in $assets; do
-        curl -fsSL --retry 5 -o "$f" "$url/$f"
-        if ! curl -fsSL --retry 5 -o "$f.sha256" "$url/$f.sha256" 2>/dev/null; then
+        fetch "$url/$f" "$f"
+        if ! fetch "$url/$f.sha256" "$f.sha256" 2>/dev/null; then
             # older release without ARCHIVE.sha256 (use SHA256SUMS), or publish.sh still uploading it
             grep "  $f\$" SHA256SUMS.old > "$f.sha256" || { nochecksum=$f; break; }
         fi

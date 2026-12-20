@@ -57,7 +57,7 @@ for f in "$@"; do
         continue
     fi
     if [ -n "$state" ]; then
-        curl -fsSL --retry 5 -o "$check/$name" "$url/$name"
+        fetch "$url/$name" "$check/$name"
         if [ "$(sha256 "$check/$name" | awk '{print $1}')" != "$hash" ]; then
             # e.g. a re-run rebuilt an archive that was already published: keep the published one
             echo "Error: $name is already in release $tag with a different SHA-256: not replacing it" >&2
