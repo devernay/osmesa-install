@@ -1,5 +1,6 @@
 #!/bin/bash
-# Check the GitHub release TAG and, if it has every platform's archive, make it a full release.
+# Check the GitHub release TAG and, if it has every platform's archive (and WGL zip, for the
+# platforms of wgl_platforms), make it a full release.
 # Every archive in the release is downloaded anonymously and checked against its ARCHIVE.sha256 (or,
 # for older releases without it, against the release's SHA256SUMS), and SHA256SUMS is rebuilt from
 # them. If a platform is missing, the release stays a pre-release, and this fails unless all the
@@ -68,6 +69,9 @@ sha256 -c SHA256SUMS
 missing=
 for p in $PLATFORMS; do
     echo "$assets" | grep -xF "osmesa-install-$tag-$p.tar.xz" >/dev/null || missing="$missing $p"
+    case " $wgl_platforms " in *" $p "*)
+        echo "$assets" | grep -xF "mesa-wgl-$tag-$p.zip" >/dev/null || missing="$missing $p" ;;
+    esac
 done
 if [ -n "$missing" ]; then
     echo "Release $tag stays a pre-release, missing:$missing"

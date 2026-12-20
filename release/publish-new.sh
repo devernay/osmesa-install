@@ -21,15 +21,11 @@ url="https://github.com/$repo/releases/download/$tag"
 set --
 for f in "$dir"/*.tar.xz "$dir"/*.zip; do
     [ -e "$f" ] || continue
-    case "$f" in
-    *.tar.xz)
-        p=${f#"$dir"/osmesa-install-"$tag"-}; p=${p%.tar.xz}
-        if bash "$here/published.sh" "$tag" "$p"; then continue; fi;;
-    *) # a WGL zip (not a release platform)
-        if in_release "$url/$(basename "$f")"; then
-            echo "$(basename "$f") is already in release $tag"; continue
-        fi;;
-    esac
+    # each file on its own: a re-run that rebuilt a platform for its missing WGL zip
+    # (release/published.sh) publishes the zip, not the archive already there
+    if in_release "$url/$(basename "$f")"; then
+        echo "$(basename "$f") is already in release $tag"; continue
+    fi
     set -- "$@" "$f"
 done
 if [ $# = 0 ]; then
