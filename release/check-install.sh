@@ -4,9 +4,9 @@
 # - mangled: no gl*/glu* functions, only mgl*/mglu*, and osmesa.pc gives -DUSE_MGL_NAMESPACE;
 # - zlib (Mesa's shader cache): on macOS and Linux the system's is used and no copy is bundled; on
 #   Windows (no shader cache) it is neither used nor bundled;
-# - hidden internals (Mesa 25 and later: the versions we build, 25.0.7, 26.3.1 and main, have
-#   hidden-internals.patch; ELF and Mach-O, Windows has no symbol visibility): the mgl*/OSMesa* functions have default visibility
-#   in libMangledOSMesa32.a, and nothing else of Mesa's does, so that a program or shared object
+# - hidden internals (Mesa 25 and later, which have hidden-internals.patch; ELF and Mach-O only,
+#   Windows has no symbol visibility): the mgl*/OSMesa* functions have default visibility in
+#   libMangledOSMesa32.a, and nothing else of Mesa's does, so that a program or shared object
 #   linking it exports nothing else of Mesa's.
 # With ARCH, also:
 # - the test programs (the osdemos) are for ARCH; on macOS, so are the libraries (lipo -archs: ARCH

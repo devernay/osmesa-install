@@ -20,6 +20,8 @@ repo=${GITHUB_REPOSITORY:-devernay/osmesa-install}
 url="https://github.com/$repo/releases/download/$tag"
 # shellcheck source=release/platforms.sh
 . "$(dirname "$0")/platforms.sh"
+# shellcheck source=release/assets.sh
+. "$(dirname "$0")/assets.sh"
 
 missing=
 for pattern in "$@"; do
@@ -29,10 +31,7 @@ for pattern in "$@"; do
         case "$p" in $pattern) ;; *) continue;; esac
         found=1
         name="osmesa-install-$tag-$p.tar.xz"
-        # HEAD requests (-I), following the redirection to the file; --retry: transient errors only,
-        # not a 404; -S: say why a check failed (the job then builds)
-        if curl -fsSIL --retry 3 --max-time 60 -o /dev/null "$url/$name" &&
-           curl -fsSIL --retry 3 --max-time 60 -o /dev/null "$url/$name.sha256"; then
+        if in_release "$url/$name"; then
             echo "$p: $name is already in release $tag"
         else
             echo "$p: not in release $tag"

@@ -250,8 +250,30 @@ if [ "$mesamajor" -ge 22 ] && [ "$osmesadriver" = 4 ]; then
 fi
 
 # tell curl to continue downloads and follow redirects
-# -f: fail on HTTP errors (e.g. 404) instead of saving the error page, so the "||" fallbacks work
-curlopts="-f -L -C -"
+# -f: fail on HTTP errors (e.g. 404) instead of saving the error page, so that download tries the
+# next URL; --connect-timeout: a server that doesn't answer costs 30 s, not 2 minutes. No --retry:
+# with it, macOS's curl (8.14) exits with 0 on an HTTP error, so download would stop at a 404.
+curlopts="-f -L -C - --connect-timeout 30"
+# download FILE URL...: download FILE from the first URL that works, through FILE.part, so that an
+# interrupted download leaves no truncated FILE for the next run to use (that run resumes FILE.part).
+# A failed try deletes FILE.part (a server that can't resume would fail on it again); if every URL
+# fails, they are all tried once more a minute later, for a server that is briefly unreachable.
+download() {
+    local file="$1" pass url
+    shift
+    for pass in 1 2; do
+        [ "$pass" = 1 ] || { echo "* trying again in 60 s..."; sleep 60; }
+        for url in "$@"; do
+            if curl $curlopts -o "$file.part" "$url"; then
+                mv "$file.part" "$file"
+                return 0
+            fi
+            rm -f "$file.part"
+        done
+    done
+    echo "Error: could not download $file"
+    return 1
+}
 srcdir="$scriptdir"
 # the build directory: where the script is run. Each stage cds to it first instead of relying on
 # where the previous stage left the shell, since stages can be turned off with BUILD_*
@@ -549,15 +571,15 @@ if [ "$osmesadriver" = 3 ] || [ "$osmesadriver" = 4 ]; then
         if [ "$llvmproject" = 1 ]; then
             if [ ! -f llvm-project-${llvmversion}.src.tar.xz ]; then
                 echo "* downloading LLVM ${llvmversion}..."
-                curl $curlopts -O "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvmversion}/llvm-project-${llvmversion}.src.tar.xz"
+                download llvm-project-${llvmversion}.src.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvmversion}/llvm-project-${llvmversion}.src.tar.xz"
             fi
         elif [ ! -f llvm-${llvmversion}.src.tar.$archsuffix ]; then
             echo "* downloading LLVM ${llvmversion}..."
             if version_gt "${llvmversion}" 7.0.0; then
-                curl $curlopts -O "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvmversion}/llvm-${llvmversion}.src.tar.$archsuffix"
+                download llvm-${llvmversion}.src.tar.$archsuffix "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvmversion}/llvm-${llvmversion}.src.tar.$archsuffix"
             else
                 # the llvm.org web server doesn't allow continuing partial downloads
-                curl $curlopts -O "http://www.llvm.org/releases/${llvmversion}/llvm-${llvmversion}.src.tar.$archsuffix"
+                download llvm-${llvmversion}.src.tar.$archsuffix "http://www.llvm.org/releases/${llvmversion}/llvm-${llvmversion}.src.tar.$archsuffix"
             fi
         fi
         if [ "$llvmproject" = 1 ]; then
@@ -850,8 +872,8 @@ if [ "$mesaversion" = main ]; then
     archsuffix=gz
     xzcat="gzip -dc"
     echo "* downloading Mesa main..."
-    rm -f "mesa-main.tar.gz"
-    curl $curlopts --retry 3 -o "mesa-main.tar.gz" "https://gitlab.freedesktop.org/mesa/mesa/-/archive/main/mesa-main.tar.gz"
+    rm -f "mesa-main.tar.gz" "mesa-main.tar.gz.part"
+    download "mesa-main.tar.gz" "https://gitlab.freedesktop.org/mesa/mesa/-/archive/main/mesa-main.tar.gz"
 elif [ ! -f "mesa-${mesaversion}.tar.${archsuffix}" ]; then
     echo "* downloading Mesa ${mesaversion}..."
     # ftp.freedesktop.org refuses connections (as of 2026): try archive.mesa3d.org (HTTPS) first,
@@ -866,12 +888,11 @@ elif [ ! -f "mesa-${mesaversion}.tar.${archsuffix}" ]; then
         mesaurl1="$mesaurlolder"
         mesaurl2="$mesaurlroot"
     fi
-    curl $curlopts -O "$mesaurl1" \
-    || curl $curlopts -O "$mesaurl2" \
-    || curl $curlopts -O "https://archive.mesa3d.org/older-versions/${mesaversion/.*/.x}/${mesaversion}/mesa-${mesaversion}.tar.${archsuffix}" \
-    || curl $curlopts -O "ftp://ftp.freedesktop.org/pub/mesa/mesa-${mesaversion}.tar.${archsuffix}" \
-    || curl $curlopts -O "ftp://ftp.freedesktop.org/pub/mesa/older-versions/${mesaversion/.*/.x}/mesa-${mesaversion}.tar.${archsuffix}" \
-    || curl $curlopts -O "ftp://ftp.freedesktop.org/pub/mesa/older-versions/${mesaversion/.*/.x}/${mesaversion}/mesa-${mesaversion}.tar.${archsuffix}"    
+    download "mesa-${mesaversion}.tar.${archsuffix}" "$mesaurl1" "$mesaurl2" \
+        "https://archive.mesa3d.org/older-versions/${mesaversion/.*/.x}/${mesaversion}/mesa-${mesaversion}.tar.${archsuffix}" \
+        "ftp://ftp.freedesktop.org/pub/mesa/mesa-${mesaversion}.tar.${archsuffix}" \
+        "ftp://ftp.freedesktop.org/pub/mesa/older-versions/${mesaversion/.*/.x}/mesa-${mesaversion}.tar.${archsuffix}" \
+        "ftp://ftp.freedesktop.org/pub/mesa/older-versions/${mesaversion/.*/.x}/${mesaversion}/mesa-${mesaversion}.tar.${archsuffix}"
 fi
 $xzcat "mesa-${mesaversion}.tar.${archsuffix}" | tar xf -
 # the version in Mesa's osmesa.pc: for main, Mesa's VERSION file (e.g. 27.0.0-devel)
@@ -1609,8 +1630,8 @@ cd "$builddir"
 
 if [ ! -f glu-${gluversion}.tar.gz ]; then
     echo "* downloading GLU ${gluversion}..."
-    curl $curlopts -O "https://archive.mesa3d.org/glu/glu-${gluversion}.tar.gz" \
-    || curl $curlopts -O "ftp://ftp.freedesktop.org/pub/mesa/glu/glu-${gluversion}.tar.gz"
+    download glu-${gluversion}.tar.gz "https://archive.mesa3d.org/glu/glu-${gluversion}.tar.gz" \
+        "ftp://ftp.freedesktop.org/pub/mesa/glu/glu-${gluversion}.tar.gz"
 fi
 tar zxf glu-${gluversion}.tar.gz
 cd glu-${gluversion}
@@ -1705,9 +1726,9 @@ osdemostart=$SECONDS
 cd "$builddir"
 if [ ! -f mesa-demos-${demoversion}.tar.bz2 ]; then
     echo "* downloading Mesa Demos ${demoversion}..."
-    curl $curlopts -O "https://archive.mesa3d.org/demos/${demoversion}/mesa-demos-${demoversion}.tar.bz2" \
-    || curl $curlopts -O "ftp://ftp.freedesktop.org/pub/mesa/demos/${demoversion}/mesa-demos-${demoversion}.tar.bz2" \
-    || curl $curlopts -O "ftp://ftp.freedesktop.org/pub/mesa/demos/mesa-demos-${demoversion}.tar.bz2"
+    download mesa-demos-${demoversion}.tar.bz2 "https://archive.mesa3d.org/demos/${demoversion}/mesa-demos-${demoversion}.tar.bz2" \
+        "ftp://ftp.freedesktop.org/pub/mesa/demos/${demoversion}/mesa-demos-${demoversion}.tar.bz2" \
+        "ftp://ftp.freedesktop.org/pub/mesa/demos/mesa-demos-${demoversion}.tar.bz2"
 fi
 tar jxf mesa-demos-${demoversion}.tar.bz2
 
@@ -1809,8 +1830,9 @@ osdemo_build "$OSDEMO_LD -x c++" osmesa_mt_test "$srcdir/osdemo/osmesa_mt_test.c
 if [ "$mesonbuild" = 1 ]; then
     ./osmesa_mt_test 8 50 $mtdriver || $allowfail
 else
-    # Mesa 18.3.6 with the thread-safety patches still crashes in about one CI run in three
-    # (8 threads, drivers alternating between threads): see issue #126
+    # Mesa 18.3.6 with the thread-safety patches still crashes in about one CI run in three, with
+    # any driver (a race in Mesa's GLSL compiler while the threads build their fixed-function
+    # shaders): see issue #126
     if ! ./osmesa_mt_test 8 50 $mtdriver; then
         echo "Warning: the multithreaded test failed"
         if [ -n "${GITHUB_ACTIONS:-}" ]; then
