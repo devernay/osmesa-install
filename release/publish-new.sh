@@ -13,6 +13,8 @@ set -eu
 [ $# = 3 ] || { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 2; }
 tag=$1 pattern=$2 dir=$3
 here=$(dirname "$0")
+# shellcheck source=release/assets.sh
+. "$here/assets.sh"
 repo=${GITHUB_REPOSITORY:-devernay/osmesa-install}
 url="https://github.com/$repo/releases/download/$tag"
 
@@ -23,10 +25,8 @@ for f in "$dir"/*.tar.xz "$dir"/*.zip; do
     *.tar.xz)
         p=${f#"$dir"/osmesa-install-"$tag"-}; p=${p%.tar.xz}
         if bash "$here/published.sh" "$tag" "$p"; then continue; fi;;
-    *) # a WGL zip (not a release platform): in the release when it and its .sha256 are
-        u="$url/$(basename "$f")"
-        if curl -fsSIL --retry 3 --max-time 60 -o /dev/null "$u" &&
-           curl -fsSIL --retry 3 --max-time 60 -o /dev/null "$u.sha256"; then
+    *) # a WGL zip (not a release platform)
+        if in_release "$url/$(basename "$f")"; then
             echo "$(basename "$f") is already in release $tag"; continue
         fi;;
     esac
