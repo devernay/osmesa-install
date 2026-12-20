@@ -1830,8 +1830,9 @@ osdemo_build "$OSDEMO_LD -x c++" osmesa_mt_test "$srcdir/osdemo/osmesa_mt_test.c
 if [ "$mesonbuild" = 1 ]; then
     ./osmesa_mt_test 8 50 $mtdriver || $allowfail
 else
-    # Mesa 18.3.6 with the thread-safety patches still crashes in about one CI run in three
-    # (8 threads, drivers alternating between threads): see issue #126
+    # Mesa 18.3.6 with the thread-safety patches still crashes in about one CI run in three, with
+    # any driver (a race in Mesa's GLSL compiler while the threads build their fixed-function
+    # shaders): see issue #126
     if ! ./osmesa_mt_test 8 50 $mtdriver; then
         echo "Warning: the multithreaded test failed"
         if [ -n "${GITHUB_ACTIONS:-}" ]; then
