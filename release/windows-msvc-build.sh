@@ -68,7 +68,9 @@ if command -v cl >/dev/null; then
 fi
 
 # the system DLLs a test program may need; with /MD, also the Visual C++ runtime and the UCRT
-systemdlls='kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|uuid|ws2_32|psapi|dbghelp|ntdll|bcrypt|synchronization|opengl32|api-ms-win-core-.*'
+# shellcheck source=release/windows-dlls.sh
+. "$(dirname "$0")/windows-dlls.sh"
+systemdlls="$windows_system_dlls|opengl32"
 crtdlls='vcruntime140|vcruntime140_1|msvcp140|msvcp140_[0-9a-z_]*|ucrtbase|api-ms-win-crt-.*'
 
 # check_dlls EXE: EXE only needs Windows system DLLs, and the Visual C++ runtime DLLs if and only if /MD
@@ -84,7 +86,7 @@ check_dlls() {
             echo "::error::$1 (/MT) depends on the Visual C++ runtime DLLs"; exit 1
         fi
     else
-        echo "$deps" | grep -qx 'vcruntime140\.dll' || { echo "::error::$1 (/MD) doesn't use VCRUNTIME140.dll"; exit 1; }
+        echo "$deps" | grep -x 'vcruntime140\.dll' >/dev/null || { echo "::error::$1 (/MD) doesn't use VCRUNTIME140.dll"; exit 1; }
     fi
 }
 
@@ -308,8 +310,8 @@ check)
     for a in "$lib/MangledOSMesa32.lib" "$lib/MangledGLU.lib" "$LLVM_PREFIX/lib/LLVMCore.lib"; do
         crts=$(dumpbin -nologo -DIRECTIVES "$(win "$a")" | tr -d '\r' | grep -oiE '/DEFAULTLIB:"?(libcmt|msvcrt)[a-z]*' | tr 'A-Z' 'a-z' | sed 's/.*://; s/"//g' | sort | uniq -c)
         echo "$a:" $crts
-        echo "$crts" | grep -qw "$want" || { echo "::error::$a doesn't use $want"; exit 1; }
-        if echo "$crts" | grep -qw "$other"; then echo "::error::$a uses $other"; exit 1; fi
+        echo "$crts" | grep -w "$want" >/dev/null || { echo "::error::$a doesn't use $want"; exit 1; }
+        if echo "$crts" | grep -w "$other" >/dev/null; then echo "::error::$a uses $other"; exit 1; fi
     done
     # the test programs, against the installation, with the libraries of release/package.sh
     LINKFLAGS="MangledGLU.lib MangledOSMesa32.lib $("$LLVM_PREFIX/bin/llvm-config.exe" --link-static --libnames $llvmcomponents | tr -d '\r') $("$LLVM_PREFIX/bin/llvm-config.exe" --link-static --system-libs | tr -d '\r') synchronization.lib ws2_32.lib"

@@ -20,6 +20,8 @@ gluversion=9.0.1
 demoversion=8.4.0
 # shellcheck source=release/platforms.sh
 . "$repo/release/platforms.sh"
+# shellcheck source=release/assets.sh
+. "$repo/release/assets.sh"
 PLATFORMS=$release_platforms
 
 log() { echo "[$(date '+%F %T')] $*"; }
@@ -97,16 +99,16 @@ prepare_sources() {
     mkdir -p "$WORK/src" "$WORK/dl" "$WORK/out"
     rm -f "$WORK"/dl/*.part
     git -C "$repo" archive "$commit" | tar -x -C "$WORK/src"
-    fetch "llvm-project-$llvmversion.src.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-$llvmversion/llvm-project-$llvmversion.src.tar.xz"
-    fetch "mesa-$mesaversion.tar.xz" "https://archive.mesa3d.org/mesa-$mesaversion.tar.xz"
-    fetch "glu-$gluversion.tar.gz" "https://archive.mesa3d.org/glu/glu-$gluversion.tar.gz"
-    fetch "mesa-demos-$demoversion.tar.bz2" "https://archive.mesa3d.org/demos/$demoversion/mesa-demos-$demoversion.tar.bz2"
+    fetch_source "llvm-project-$llvmversion.src.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-$llvmversion/llvm-project-$llvmversion.src.tar.xz"
+    fetch_source "mesa-$mesaversion.tar.xz" "https://archive.mesa3d.org/mesa-$mesaversion.tar.xz"
+    fetch_source "glu-$gluversion.tar.gz" "https://archive.mesa3d.org/glu/glu-$gluversion.tar.gz"
+    fetch_source "mesa-demos-$demoversion.tar.bz2" "https://archive.mesa3d.org/demos/$demoversion/mesa-demos-$demoversion.tar.bz2"
 }
 
-fetch() { # file url (kept between runs)
+fetch_source() { # file url (kept between runs)
     [ -f "$WORK/dl/$1" ] && return 0
     log "downloading $1"
-    curl -fL --retry 3 -o "$WORK/dl/$1.part" "$2" && mv "$WORK/dl/$1.part" "$WORK/dl/$1"
+    fetch "$2" "$WORK/dl/$1"
 }
 
 wait_for_host() { # DIR: where the build's free space is measured

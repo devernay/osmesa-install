@@ -18,7 +18,7 @@ name: release
 #   The release job then checks every archive, writes SHA256SUMS and makes it a full release if
 #   every platform's archive is there (release/publish.sh, release/finalize.sh), or lists the
 #   missing platforms. On a tag, each LLVM and OSMesa job first checks whether its platform's archive
-#   is already in the release (release/published.sh) and, if so, skips its other steps: a re-run of
+#   (and Windows ARM64's WGL zip) is already in the release (release/published.sh) and, if so, skips its other steps: a re-run of
 #   the failed jobs, or a run on the tag by hand, rebuilds and publishes only the missing platforms
 #   (the archives are not bit-for-bit reproducible, and publish.sh never replaces one).
 #   Fallback when GitHub's macOS runners are unavailable: set the repository variable

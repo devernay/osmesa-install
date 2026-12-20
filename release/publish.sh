@@ -57,7 +57,7 @@ for f in "$@"; do
         continue
     fi
     if [ -n "$state" ]; then
-        curl -fsSL --retry 5 -o "$check/$name" "$url/$name"
+        fetch "$url/$name" "$check/$name"
         if [ "$(sha256 "$check/$name" | awk '{print $1}')" != "$hash" ]; then
             # e.g. a re-run rebuilt an archive that was already published: keep the published one
             echo "Error: $name is already in release $tag with a different SHA-256: not replacing it" >&2
@@ -65,7 +65,7 @@ for f in "$@"; do
             continue
         fi
         echo "$name: already in the release, identical"
-        echo "$present" | awk '{print $1}' | grep -qxF "$name.sha256" || gh release upload "$tag" --repo "$repo" "$f.sha256"
+        echo "$present" | awk '{print $1}' | grep -xF "$name.sha256" >/dev/null || gh release upload "$tag" --repo "$repo" "$f.sha256"
     else
         gh release upload "$tag" --repo "$repo" "$f" "$f.sha256"
         fetch_uploaded "$url/$name" "$check/$name"

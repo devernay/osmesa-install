@@ -1,5 +1,6 @@
 #!/bin/bash
-# Check the GitHub release TAG and, if it has every platform's archive, make it a full release.
+# Check the GitHub release TAG and, if it has every platform's archive (and WGL zip, for the
+# platforms of wgl_platforms), make it a full release.
 # Every archive in the release is downloaded anonymously and checked against its ARCHIVE.sha256 (or,
 # for older releases without it, against the release's SHA256SUMS), and SHA256SUMS is rebuilt from
 # them. If a platform is missing, the release stays a pre-release, and this fails unless all the
@@ -38,11 +39,11 @@ archives() { # the release's archives, sorted (fails if the release can't be rea
 for attempt in 1 2 3; do
     assets=$(archives) || { echo "Error: can't read release $tag"; exit 1; }
     [ -n "$assets" ] || { echo "Error: release $tag has no archives"; exit 1; }
-    curl -fsSL --retry 5 -o SHA256SUMS.old "$url/SHA256SUMS" 2>/dev/null || : > SHA256SUMS.old
+    fetch "$url/SHA256SUMS" SHA256SUMS.old 2>/dev/null || : > SHA256SUMS.old
     nochecksum=
     for f in $assets; do
-        curl -fsSL --retry 5 -o "$f" "$url/$f"
-        if ! curl -fsSL --retry 5 -o "$f.sha256" "$url/$f.sha256" 2>/dev/null; then
+        fetch "$url/$f" "$f"
+        if ! fetch "$url/$f.sha256" "$f.sha256" 2>/dev/null; then
             # older release without ARCHIVE.sha256 (use SHA256SUMS), or publish.sh still uploading it
             grep "  $f\$" SHA256SUMS.old > "$f.sha256" || { nochecksum=$f; break; }
         fi
@@ -67,7 +68,10 @@ sha256 -c SHA256SUMS
 
 missing=
 for p in $PLATFORMS; do
-    echo "$assets" | grep -qxF "osmesa-install-$tag-$p.tar.xz" || missing="$missing $p"
+    echo "$assets" | grep -xF "osmesa-install-$tag-$p.tar.xz" >/dev/null || missing="$missing $p"
+    case " $wgl_platforms " in *" $p "*)
+        echo "$assets" | grep -xF "mesa-wgl-$tag-$p.zip" >/dev/null || missing="$missing $p" ;;
+    esac
 done
 if [ -n "$missing" ]; then
     echo "Release $tag stays a pre-release, missing:$missing"
