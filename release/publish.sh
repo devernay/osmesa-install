@@ -65,7 +65,7 @@ for f in "$@"; do
             continue
         fi
         echo "$name: already in the release, identical"
-        echo "$present" | awk '{print $1}' | grep -qxF "$name.sha256" || gh release upload "$tag" --repo "$repo" "$f.sha256"
+        echo "$present" | awk '{print $1}' | grep -xF "$name.sha256" >/dev/null || gh release upload "$tag" --repo "$repo" "$f.sha256"
     else
         gh release upload "$tag" --repo "$repo" "$f" "$f.sha256"
         fetch_uploaded "$url/$name" "$check/$name"

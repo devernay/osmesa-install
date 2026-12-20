@@ -115,12 +115,12 @@ for f in osdemo osdemo16 osdemo32 osmesa_mt_test; do
         deps=$(otool -L "$p" | tail -n +2 | grep -Ev '^[[:space:]]*(/usr/lib/|/System/)' || true);;
     linux)
         case "$arch" in aarch64) a='ARM aarch64';; *) a=x86-64;; esac
-        file "$p" | grep -q "$a" || err "$f is not for $arch: $(file "$p")"
+        file "$p" | grep "$a" >/dev/null || err "$f is not for $arch: $(file "$p")"
         # the system runtime (libc, libm, libpthread, libdl, librt, libstdc++, libgcc_s) and zlib
         deps=$(ldd "$p" | grep -vE '^[[:space:]]*(linux-vdso|/lib(64)?/ld-linux|lib(c|m|pthread|dl|rt|stdc\+\+|gcc_s|z)\.so)' || true);;
     windows)
         case "$arch" in aarch64) a='Aarch64|ARM64';; *) a=x86-64;; esac
-        file "$p" | grep -qE "$a" || err "$f is not for $arch: $(file "$p")"
+        file "$p" | grep -E "$a" >/dev/null || err "$f is not for $arch: $(file "$p")"
         # no MSYS2 DLLs
         objdump=$(command -v objdump || command -v llvm-objdump)
         deps=$("$objdump" -p "$p" | sed -n 's/^[[:space:]]*DLL Name: //p' |

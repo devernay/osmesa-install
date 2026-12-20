@@ -67,7 +67,7 @@ sha256 -c SHA256SUMS
 
 missing=
 for p in $PLATFORMS; do
-    echo "$assets" | grep -qxF "osmesa-install-$tag-$p.tar.xz" || missing="$missing $p"
+    echo "$assets" | grep -xF "osmesa-install-$tag-$p.tar.xz" >/dev/null || missing="$missing $p"
 done
 if [ -n "$missing" ]; then
     echo "Release $tag stays a pre-release, missing:$missing"
