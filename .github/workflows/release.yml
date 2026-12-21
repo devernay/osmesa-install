@@ -61,6 +61,7 @@ env:
   # Both versions are also in the default archive NAME of the four OSMesa jobs (job-level env
   # can't read these).
   CI_MESA_VERSION: 25.0.7
+  # release/LLVM-third-party-notices.txt quotes this LLVM version: re-check it when this changes
   CI_LLVM_VERSION: 19.1.7
   # Bump when the LLVM build in osmesa-install.sh or release/windows-msvc-build.sh changes, to rebuild
   # the cached LLVMs. build.yml and extended.yml restore these caches: bump their
