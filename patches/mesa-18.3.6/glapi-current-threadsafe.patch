@@ -1,0 +1,144 @@
+--- a/src/mapi/u_current.c
++++ b/src/mapi/u_current.c
+@@ -108,13 +108,19 @@
+ 
+ #else
+ 
+-struct _glapi_table *u_current_table =
+-   (struct _glapi_table *) table_noop_array;
++/*
++ * Always NULL (osmesa-install): u_current_get_table() and u_current_get_context() then always look
++ * up the calling thread's own table and context. The original code used these globals until a
++ * second thread showed up, but the first thread could still store its pointer here just after
++ * another one had switched to thread-safe mode and cleared them, and the other threads then used
++ * the first thread's context until it made another one current (Mesa 25.0.7 only has the TLS path,
++ * which has no such globals).
++ */
++struct _glapi_table *u_current_table;
+ void *u_current_context;
+ 
+ tss_t u_current_table_tsd;
+ static tss_t u_current_context_tsd;
+-static int ThreadSafe;
+ 
+ #endif /* defined(GLX_USE_TLS) */
+ /*@}*/
+@@ -139,74 +145,12 @@
+    tss_create(&u_current_context_tsd, NULL);
+ }
+ 
+-/**
+- * Mutex for multithread check.
+- */
+-static mtx_t ThreadCheckMutex = _MTX_INITIALIZER_NP;
+-
+-
+-#ifdef _WIN32
+-typedef DWORD thread_id;
+-#else
+-typedef thrd_t thread_id;
+-#endif
+-
+-
+-static inline thread_id
+-get_thread_id(void)
+-{
+-   /*
+-    * XXX: Callers of of this function assume it is a lightweight function.
+-    * But unfortunately C11's thrd_current() gives no such guarantees.  In
+-    * fact, it's pretty hard to have a compliant implementation of
+-    * thrd_current() on Windows with such characteristics.  So for now, we
+-    * side-step this mess and use Windows thread primitives directly here.
+-    */
+-#ifdef _WIN32
+-   return GetCurrentThreadId();
+-#else
+-   return thrd_current();
+-#endif
+-}
+-
+-
+-static inline int
+-thread_id_equal(thread_id t1, thread_id t2)
+-{
+-#ifdef _WIN32
+-   return t1 == t2;
+-#else
+-   return thrd_equal(t1, t2);
+-#endif
+-}
+-
+-
+-/**
+- * We should call this periodically from a function such as glXMakeCurrent
+- * in order to test if multiple threads are being used.
+- */
+ void
+ u_current_init(void)
+ {
+-   static thread_id knownID;
+-   static int firstCall = 1;
++   static once_flag once = ONCE_FLAG_INIT;
+ 
+-   if (ThreadSafe)
+-      return;
+-
+-   mtx_lock(&ThreadCheckMutex);
+-   if (firstCall) {
+-      u_current_init_tsd();
+-
+-      knownID = get_thread_id();
+-      firstCall = 0;
+-   }
+-   else if (!thread_id_equal(knownID, get_thread_id())) {
+-      ThreadSafe = 1;
+-      u_current_set_table(NULL);
+-      u_current_set_context(NULL);
+-   }
+-   mtx_unlock(&ThreadCheckMutex);
++   call_once(&once, u_current_init_tsd);
+ }
+ 
+ #else
+@@ -234,7 +178,6 @@
+    u_current_context = (void *) ptr;
+ #else
+    tss_set(u_current_context_tsd, (void *) ptr);
+-   u_current_context = (ThreadSafe) ? NULL : (void *) ptr;
+ #endif
+ }
+ 
+@@ -249,7 +192,8 @@
+ #if defined(GLX_USE_TLS)
+    return u_current_context;
+ #else
+-   return ThreadSafe ? tss_get(u_current_context_tsd) : u_current_context;
++   u_current_init();
++   return tss_get(u_current_context_tsd);
+ #endif
+ }
+ 
+@@ -272,7 +216,6 @@
+    u_current_table = (struct _glapi_table *) tbl;
+ #else
+    tss_set(u_current_table_tsd, (void *) tbl);
+-   u_current_table = (ThreadSafe) ? NULL : (void *) tbl;
+ #endif
+ }
+ 
+@@ -285,9 +228,11 @@
+ #if defined(GLX_USE_TLS)
+    return u_current_table;
+ #else
+-   if (ThreadSafe)
+-      return (struct _glapi_table *) tss_get(u_current_table_tsd);
+-   else
+-      return (struct _glapi_table *) u_current_table;
++   struct _glapi_table *tbl;
++
++   u_current_init();
++   tbl = (struct _glapi_table *) tss_get(u_current_table_tsd);
++   /* a thread that hasn't set its table yet gets the no-op one, as the globals' initial value */
++   return tbl ? tbl : (struct _glapi_table *) table_noop_array;
+ #endif
+ }

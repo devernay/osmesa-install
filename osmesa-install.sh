@@ -914,6 +914,11 @@ echo "* applying patches..."
 #add_pi.patch for Mesa 11.1.4 to 18.3.6 (not 12.0.6)
 #gallium-once-flag.patch only for Mesa < 12.0.1
 #gallium-osmesa-threadsafe.patch for Mesa 11.1.4 to 18.3.6
+#glapi-current-threadsafe.patch only for Mesa 18.3.6 (glapi without TLS: each thread always looks up its own current context and dispatch table; the first thread could leave its context in the shared global; Mesa 25.0.7 only has TLS)
+#glsl-types-hash-race.patch only for Mesa 18.3.6 (glsl: the array, struct, interface and subroutine type caches read the type before unlocking; another thread's insertion could free the entry; Mesa 25 reads it under the lock)
+#llvmpipe-atomic-counters.patch only for Mesa 18.3.6 (llvmpipe: the shader, setup variant, fence and resource counters made atomic, as llvmpipe-atomic-shader-counters.patch and llvmpipe-atomic-resource-id.patch do for 25.0.7)
+#gallivm-init-once.patch only for Mesa 18.3.6 (gallivm: lp_build_init() runs once under call_once; each context's screen called it, possibly from several threads at once)
+#null-sw-winsys-not-static.patch only for Mesa 18.3.6 (null winsys: each screen gets its own; two contexts created at once could share one and free it twice)
 #install-GL-headers.patch for Mesa 12.0.6 to 18.3.6
 #lp_scene-safe.patch for Mesa 11.1.4 to 18.3.6
 #mesa-glversion-override.patch only for Mesa 11.1.4 (OSMesaCreateContextAttribs' profile and version attributes)
@@ -967,6 +972,11 @@ PATCHES="\
 add_pi.patch \
 gallium-once-flag.patch \
 gallium-osmesa-threadsafe.patch \
+glapi-current-threadsafe.patch \
+glsl-types-hash-race.patch \
+llvmpipe-atomic-counters.patch \
+gallivm-init-once.patch \
+null-sw-winsys-not-static.patch \
 install-GL-headers.patch \
 lp_scene-safe.patch \
 mesa-glversion-override.patch \
@@ -1827,17 +1837,13 @@ fi
 # it includes (gl.h, osmesa.h and, when mangled, gl_mangle.h) are also checked as C++, as the
 # plug-ins use them; with $OSDEMO_LD, as the link (e.g. -stdlib=libc++ before macOS 10.12)
 osdemo_build "$OSDEMO_LD -x c++" osmesa_mt_test "$srcdir/osdemo/osmesa_mt_test.c" -lpthread $mtflags || $allowfail
-if [ "$mesonbuild" = 1 ]; then
+if [ "$mesonbuild" = 1 ] || [ "$mesaversion" = 18.3.6 ]; then
     ./osmesa_mt_test 8 50 $mtdriver || $allowfail
 else
-    # Mesa 18.3.6 with the thread-safety patches still crashes in about one CI run in three, with
-    # any driver (a race in Mesa's GLSL compiler while the threads build their fixed-function
-    # shaders): see issue #126
+    # older Mesa versions don't get 18.3.6's thread-safety patches (glsl-types-hash-race.patch and
+    # the others, PATCHES.md), so their multithreaded test may crash
     if ! ./osmesa_mt_test 8 50 $mtdriver; then
-        echo "Warning: the multithreaded test failed"
-        if [ -n "${GITHUB_ACTIONS:-}" ]; then
-            echo "::warning::the multithreaded test failed with Mesa $mesaversion (a known crash of Mesa <= 18, issue #126)"
-        fi
+        echo "Warning: the multithreaded test failed (Mesa $mesaversion has no thread-safety fixes for it)"
     fi
 fi
 # plug-in test (Linux): osdemo linked into a shared object against the static library, as plug-ins

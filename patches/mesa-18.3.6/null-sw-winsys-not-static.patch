@@ -1,0 +1,11 @@
+--- a/src/gallium/winsys/sw/null/null_sw_winsys.c
++++ b/src/gallium/winsys/sw/null/null_sw_winsys.c
+@@ -132,7 +132,7 @@
+ struct sw_winsys *
+ null_sw_create(void)
+ {
+-   static struct sw_winsys *winsys;
++   struct sw_winsys *winsys;
+ 
+    winsys = CALLOC_STRUCT(sw_winsys);
+    if (!winsys)

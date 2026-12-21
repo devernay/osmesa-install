@@ -1,0 +1,85 @@
+--- a/src/gallium/drivers/llvmpipe/lp_state_fs.c
++++ b/src/gallium/drivers/llvmpipe/lp_state_fs.c
+@@ -60,6 +60,7 @@
+ #include <limits.h>
+ #include "pipe/p_defines.h"
+ #include "util/u_inlines.h"
++#include "util/u_atomic.h"
+ #include "util/u_memory.h"
+ #include "util/u_pointer.h"
+ #include "util/u_format.h"
+@@ -2920,7 +2921,7 @@
+    if (!shader)
+       return NULL;
+ 
+-   shader->no = fs_no++;
++   shader->no = p_atomic_inc_return(&fs_no) - 1;
+    make_empty_list(&shader->variants);
+ 
+    /* get/save the summary info for this shader */
+--- a/src/gallium/drivers/llvmpipe/lp_state_setup.c
++++ b/src/gallium/drivers/llvmpipe/lp_state_setup.c
+@@ -27,6 +27,7 @@
+ 
+ 
+ #include "util/u_math.h"
++#include "util/u_atomic.h"
+ #include "util/u_memory.h"
+ #include "util/simple_list.h"
+ #include "util/os_time.h"
+@@ -725,7 +726,7 @@
+    if (!variant)
+       goto fail;
+ 
+-   variant->no = setup_no++;
++   variant->no = p_atomic_inc_return(&setup_no) - 1;
+ 
+    util_snprintf(func_name, sizeof(func_name), "setup_variant_%u",
+                  variant->no);
+--- a/src/gallium/drivers/llvmpipe/lp_fence.c
++++ b/src/gallium/drivers/llvmpipe/lp_fence.c
+@@ -28,6 +28,7 @@
+ 
+ #include "pipe/p_screen.h"
+ #include "util/u_memory.h"
++#include "util/u_atomic.h"
+ #include "lp_debug.h"
+ #include "lp_fence.h"
+ 
+@@ -55,7 +56,7 @@
+    (void) mtx_init(&fence->mutex, mtx_plain);
+    cnd_init(&fence->signalled);
+ 
+-   fence->id = fence_id++;
++   fence->id = p_atomic_inc_return(&fence_id) - 1;
+    fence->rank = rank;
+ 
+    if (LP_DEBUG & DEBUG_FENCE)
+--- a/src/gallium/drivers/llvmpipe/lp_texture.c
++++ b/src/gallium/drivers/llvmpipe/lp_texture.c
+@@ -36,6 +36,7 @@
+ #include "pipe/p_defines.h"
+ 
+ #include "util/u_inlines.h"
++#include "util/u_atomic.h"
+ #include "util/u_cpu_detect.h"
+ #include "util/u_format.h"
+ #include "util/u_math.h"
+@@ -291,7 +292,7 @@
+       memset(lpr->data, 0, bytes);
+    }
+ 
+-   lpr->id = id_counter++;
++   lpr->id = p_atomic_inc_return(&id_counter) - 1;
+ 
+ #ifdef DEBUG
+    insert_at_tail(&resource_list, lpr);
+@@ -471,7 +472,7 @@
+       goto no_dt;
+    }
+ 
+-   lpr->id = id_counter++;
++   lpr->id = p_atomic_inc_return(&id_counter) - 1;
+ 
+ #ifdef DEBUG
+    insert_at_tail(&resource_list, lpr);
