@@ -1446,6 +1446,9 @@ elif [ "$use_meson" = 1 ]; then
     # the native file gives the python and llvm-config to use
     echo "[binaries]" > meson-native.ini
     echo "python = '$(nativepath "$pythonbin")'" >> meson-native.ini
+    # Mesa looks for python3 first (find_program('python3', 'python')); from meson 1.13, a python3
+    # in PATH wins over the native file's python: name python3 here too
+    echo "python3 = '$(nativepath "$pythonbin")'" >> meson-native.ini
     if [ "$osmesadriver" = 2 ]; then
         mesonopts="$mesonopts -Dgallium-drivers=softpipe -Dllvm=disabled"
     else

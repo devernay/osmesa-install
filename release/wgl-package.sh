@@ -16,6 +16,8 @@ prefix=$1 builddir=$2 arch=$3 out=$4
 dir=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=release/windows-dlls.sh
 . "$dir/windows-dlls.sh"
+# shellcheck source=release/mesa-notices.sh
+. "$dir/mesa-notices.sh"
 err() { echo "wgl-package: error: $*" >&2; exit 1; }
 objdump=$(command -v objdump || command -v llvm-objdump) || err "no objdump"
 case "$arch" in aarch64) a='Aarch64|ARM64';; x86_64) a=x86-64;; *) err "unknown ARCH $arch";; esac
@@ -47,20 +49,20 @@ for f in $dlls; do cp "$prefix/bin/$f" "$t/"; done
 d=$t/mesa-wgl
 mkdir -p "$d/licenses"
 for f in $dlls; do cp "$prefix/bin/$f" "$d/"; done
-for f in "$builddir"/mesa-*/docs/license.rst; do
-    [ -f "$f" ] && cp "$f" "$d/licenses/Mesa-license.rst"
-done
-[ -f "$d/licenses/Mesa-license.rst" ] || err "no Mesa license in $builddir"
-cp "$dir/LLVM-LICENSE.TXT" "$d/licenses/LLVM-LICENSE.TXT"
-mesa=$(head -n 1 "$builddir"/mesa-*/VERSION 2>/dev/null || true)
+mesasrc=$(mesa_source_dir "$builddir")
+mesa_notices "$mesasrc" "$d/licenses"
+cp "$dir/LLVM-LICENSE.TXT" "$dir/LLVM-third-party-notices.txt" "$d/licenses/"
+mesa=$(head -n 1 "$mesasrc/VERSION")
 cat > "$d/README.txt" <<EOF
 Mesa ${mesa:-} software OpenGL for Windows ($arch): opengl32.dll (WGL) and libgallium_wgl.dll,
 with the llvmpipe driver (GALLIUM_DRIVER=softpipe selects softpipe). Put both DLLs next to the
 program, which then uses them instead of the system's opengl32.dll. They depend only on Windows
 system DLLs; LLVM is linked statically.
 Built by osmesa-install (https://github.com/devernay/osmesa-install), WGL=1 MANGLED=0.
-Licenses: Mesa (MIT, licenses/Mesa-license.rst), LLVM (Apache 2.0 with LLVM exceptions,
-licenses/LLVM-LICENSE.TXT).
+Licenses: Mesa (MIT: licenses/Mesa-license.rst and licenses/Mesa/MIT; the notices of the files that
+Mesa took from other projects: licenses/Mesa-third-party-notices.txt; the licence texts:
+licenses/Mesa/), LLVM (Apache 2.0 with LLVM exceptions: licenses/LLVM-LICENSE.TXT; the notices of
+its third-party code: licenses/LLVM-third-party-notices.txt).
 EOF
 mkdir -p "$(dirname "$out")"
 out=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")

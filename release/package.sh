@@ -169,13 +169,15 @@ set(OSMesa_FOUND TRUE)
 CMAKEEOF
 
 # licenses
-for f in "$builddir"/mesa-*/docs/license.rst; do
-    [ -f "$f" ] && cp "$f" "$d/licenses/Mesa-license.rst"
-done
+# shellcheck source=release/mesa-notices.sh
+. "$scriptdir/mesa-notices.sh"
+mesasrc=$(mesa_source_dir "$builddir")
+mesa_notices "$mesasrc" "$d/licenses"
 for f in "$builddir"/glu-*/COPYING "$builddir"/glu-*/LICENSE*; do
     [ -f "$f" ] && cp "$f" "$d/licenses/GLU-$(basename "$f")"
 done
-cp "$scriptdir/LLVM-LICENSE.TXT" "$d/licenses/LLVM-LICENSE.TXT"
+# LLVM-third-party-notices.txt is quoted from the release LLVM (19.1.7): update it with LLVM_VERSION
+cp "$scriptdir/LLVM-LICENSE.TXT" "$scriptdir/LLVM-third-party-notices.txt" "$d/licenses/"
 cp "$scriptdir/GLU-LICENSE.txt" "$d/licenses/GLU-LICENSE.txt"
 
 llvmversion=$("$llvmconfig" --version)
@@ -272,8 +274,11 @@ OSMesa (Mesa's off-screen OpenGL renderer), built by osmesa-install
 Contents:
 $contents
   link-flags.txt                  all the libraries to link, in order
-  licenses/                       Mesa (MIT), GLU (SGI Free Software License B 2.0), LLVM (Apache 2.0
-                                  with LLVM exceptions)
+  licenses/                       Mesa (MIT: Mesa-license.*; the notices of the files that it took
+                                  from other projects: Mesa-third-party-notices.txt; the licence
+                                  texts, in recent Mesa versions: Mesa/), GLU (SGI Free Software
+                                  License B 2.0), LLVM (Apache 2.0 with LLVM exceptions:
+                                  LLVM-LICENSE.TXT; its third-party code: LLVM-third-party-notices.txt)
 
 $linkline
 (OSMesa::OSMesa defines USE_MGL_NAMESPACE, which makes GL/gl.h include GL/gl_mangle.h, and GL/glu.h
