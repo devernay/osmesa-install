@@ -1515,12 +1515,15 @@ elif [ "$use_meson" = 1 ]; then
         else
             echo "Warning: WGL=1: no regex lookup to disable in meson.build"
         fi
+        # the DLLs are shipped: without their symbol tables (-s: a third of the size, the same code),
+        # except in a DEBUG=1 build
+        [ "$debug" = 1 ] || wglldflags=-s
         # with gcc (UCRT64, MINGW64), Mesa links libgcc and libstdc++ statically
         # (-static-libgcc -static-libstdc++), but libstdc++ also needs winpthreads, which would then
         # come from libwinpthread-1.dll: link everything statically (clang's libc++ uses Win32 threads)
         case "${MSYSTEM:-}" in
             CLANG*) ;;
-            *) wglldflags=-static;;
+            *) wglldflags="$wglldflags -static";;
         esac
     fi
     rm -rf build-meson
