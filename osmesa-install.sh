@@ -1498,6 +1498,7 @@ elif [ "$use_meson" = 1 ]; then
             echo "* no zlib.h in the SDK ($zlibheader): meson looks for zlib itself"
         fi
     fi
+    wglldflags=
     if [ "$wgl" = 1 ]; then
         # Mesa links MSYS2's regex library (libsystre-0.dll) if it finds one, only for driconf's
         # application matching (src/util/xmlconfig.c), which Windows doesn't use: build without it
@@ -1509,9 +1510,16 @@ elif [ "$use_meson" = 1 ]; then
         else
             echo "Warning: WGL=1: no regex lookup to disable in meson.build"
         fi
+        # with gcc (UCRT64, MINGW64), Mesa links libgcc and libstdc++ statically
+        # (-static-libgcc -static-libstdc++), but libstdc++ also needs winpthreads, which would then
+        # come from libwinpthread-1.dll: link everything statically (clang's libc++ uses Win32 threads)
+        case "${MSYSTEM:-}" in
+            CLANG*) ;;
+            *) wglldflags=-static;;
+        esac
     fi
     rm -rf build-meson
-    env CC="$CC" CXX="$CXX" CFLAGS="$CFLAGS $mesonflags" CXXFLAGS="$CXXFLAGS $mesonflags" LDFLAGS="${LDFLAGS:-} $llvmdepldflags" \
+    env CC="$CC" CXX="$CXX" CFLAGS="$CFLAGS $mesonflags" CXXFLAGS="$CXXFLAGS $mesonflags" LDFLAGS="${LDFLAGS:-} $llvmdepldflags $wglldflags" \
         PKG_CONFIG_PATH="$mesonpkgconfigpath" \
         meson setup build-meson $mesonopts --native-file meson-native.ini
     ninja -C build-meson -j"${mkjobs}"

@@ -25,7 +25,8 @@ echo "$platform_table" | while IFS='|' read -r p desc; do
     echo "| \`osmesa-install-$tag-$p.tar.xz\` | $desc |"
 done
 for p in $wgl_platforms; do
-    echo "| \`mesa-wgl-$tag-$p.zip\` | Windows 11 on ARM: Mesa's software OpenGL, \`opengl32.dll\` and \`libgallium_wgl.dll\` (WGL, llvmpipe, unmangled), only Windows system DLLs; put both next to a program |"
+    case "$p" in *-aarch64) os="Windows 11 on ARM";; *) os="Windows 10 and later, x86_64";; esac
+    echo "| \`mesa-wgl-$tag-$p.zip\` | $os: Mesa's software OpenGL, \`opengl32.dll\` and \`libgallium_wgl.dll\` (WGL, llvmpipe, unmangled), only Windows system DLLs; put both next to a program |"
 done
 cat <<NOTES
 

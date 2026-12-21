@@ -18,7 +18,7 @@ name: release
 #   The release job then checks every archive, writes SHA256SUMS and makes it a full release if
 #   every platform's archive is there (release/publish.sh, release/finalize.sh), or lists the
 #   missing platforms. On a tag, each LLVM and OSMesa job first checks whether its platform's archive
-#   (and Windows ARM64's WGL zip) is already in the release (release/published.sh) and, if so, skips its other steps: a re-run of
+#   (and its WGL zip, for the Windows MSYS2 platforms) is already in the release (release/published.sh) and, if so, skips its other steps: a re-run of
 #   the failed jobs, or a run on the tag by hand, rebuilds and publishes only the missing platforms
 #   (the archives are not bit-for-bit reproducible, and publish.sh never replaces one).
 #   Fallback when GitHub's macOS runners are unavailable: set the repository variable
@@ -369,9 +369,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {arch: x86_64, msystem: UCRT64, platform: ucrt64, runner: windows-2025, compilers: 'gcc:p binutils:p', cc: gcc, cxx: g++}
           # wgl: also Mesa's WGL opengl32.dll, unmangled (WGL=1 MANGLED=0), as WGL_NAME.zip: a
-          # software OpenGL for Natron's Windows ARM64 package (Natron#2847)
+          # software OpenGL for Natron's Windows packages (Natron#2847)
+          - {arch: x86_64, msystem: UCRT64, platform: ucrt64, runner: windows-2025, compilers: 'gcc:p binutils:p', cc: gcc, cxx: g++, wgl: true}
           - {arch: aarch64, msystem: CLANGARM64, platform: clangarm64, runner: windows-11-arm, compilers: 'clang:p lld:p', cc: clang, cxx: clang++, wgl: true}
     timeout-minutes: 360 # about 10 min (+10 for the WGL build), plus LLVM if its cache is missing
     defaults:
