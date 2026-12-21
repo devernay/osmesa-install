@@ -956,7 +956,7 @@ echo "* applying patches..."
 #llvmpipe-atomic-resource-id.patch only for Mesa 25.0.7 and 26.3.1 (llvmpipe: resource numbers and texture-write timestamp made atomic; not fixed upstream)
 #draw-stage-flush.patch only for Mesa 25.0.7 and 26.3.1 (draw: the aaline, aapoint and pstipple stages draw the queued primitives before binding their state; softpipe crashed; not fixed upstream)
 #half-float-denormals.patch only for Mesa 25.0.7 and 26.3.1 (util: half-float denormals converted without denormal floats, which became 0 with denormals-are-zero; seen with MSVC on x86_64; not fixed upstream)
-#osmesa-flush-in-begin-end.patch only for Mesa 25.0.7 and 26.3.1 (mesa: on Windows, glFlush between glBegin and glEnd is an error, as elsewhere; the no-op was for opengl32.dll, which OSMesa isn't loaded through)
+#osmesa-flush-in-begin-end.patch only for Mesa 25.0.7 and 26.3.1 (mesa: on Windows, glFlush between glBegin and glEnd is an error, as elsewhere; the no-op was for opengl32.dll, which OSMesa isn't loaded through; not with WGL=1, which ships that opengl32.dll)
 #redefinition-of-typedef-nirshader.patch only for Mesa 12.0.x
 #scons25.patch only for Mesa < 12.0.1
 #scons-llvm-3-9-libs.patch for Mesa 13.0.6 to 18.3.6
@@ -1043,6 +1043,11 @@ fi
 #rewritten for the glapi of Mesa 26.3.1)
 if [ "$mangled" = 1 ]; then
     PATCHES="$PATCHES mgl_export.patch mgl-namespace.patch"
+fi
+
+#WGL=1 ships Mesa's opengl32.dll: keep Mesa's glFlush no-op between glBegin and glEnd there
+if [ "$wgl" = 1 ]; then
+    PATCHES=${PATCHES/osmesa-flush-in-begin-end.patch/}
 fi
 
 # mingw-specific patches (for maintainability, prefer putting everything in the main patch list)
