@@ -1,0 +1,49 @@
+--- a/src/gallium/auxiliary/gallivm/lp_bld_init.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_init.c
+@@ -33,6 +33,7 @@
+ #include "util/u_memory.h"
+ #include "util/simple_list.h"
+ #include "util/os_time.h"
++#include "c11/threads.h"
+ #include "lp_bld.h"
+ #include "lp_bld_debug.h"
+ #include "lp_bld_misc.h"
+@@ -400,13 +401,9 @@
+ }
+ 
+ 
+-boolean
+-lp_build_init(void)
++static void
++lp_build_init_once(void)
+ {
+-   if (gallivm_initialized)
+-      return TRUE;
+-
+-
+    /* LLVMLinkIn* are no-ops at runtime.  They just ensure the respective
+     * component is linked at buildtime, which is sufficient for its static
+     * constructors to be called at load time.
+@@ -510,8 +507,21 @@
+ #endif
+ 
+    gallivm_initialized = TRUE;
++}
+ 
+-   return TRUE;
++
++/*
++ * Once per process, under call_once (osmesa-install): each OSMesa context creates its own screen,
++ * which calls this, so several threads could otherwise set LLVM's options and adjust util_cpu_caps
++ * at the same time.
++ */
++boolean
++lp_build_init(void)
++{
++   static once_flag once = ONCE_FLAG_INIT;
++
++   call_once(&once, lp_build_init_once);
++   return gallivm_initialized;
+ }
+ 
+ 

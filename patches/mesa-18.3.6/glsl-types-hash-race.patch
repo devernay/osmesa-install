@@ -1,0 +1,58 @@
+--- a/src/compiler/glsl_types.cpp
++++ b/src/compiler/glsl_types.cpp
+@@ -892,9 +892,12 @@
+    assert(((glsl_type *) entry->data)->length == array_size);
+    assert(((glsl_type *) entry->data)->fields.array == base);
+ 
++   /* read under the lock: another thread's insertion can resize the table and free entry */
++   const glsl_type *t = (const glsl_type *) entry->data;
++
+    mtx_unlock(&glsl_type::hash_mutex);
+ 
+-   return (glsl_type *) entry->data;
++   return t;
+ }
+ 
+ 
+@@ -1043,9 +1046,12 @@
+    assert(((glsl_type *) entry->data)->length == num_fields);
+    assert(strcmp(((glsl_type *) entry->data)->name, name) == 0);
+ 
++   /* read under the lock: another thread's insertion can resize the table and free entry */
++   const glsl_type *t = (const glsl_type *) entry->data;
++
+    mtx_unlock(&glsl_type::hash_mutex);
+ 
+-   return (glsl_type *) entry->data;
++   return t;
+ }
+ 
+ 
+@@ -1078,9 +1084,12 @@
+    assert(((glsl_type *) entry->data)->length == num_fields);
+    assert(strcmp(((glsl_type *) entry->data)->name, block_name) == 0);
+ 
++   /* read under the lock: another thread's insertion can resize the table and free entry */
++   const glsl_type *t = (const glsl_type *) entry->data;
++
+    mtx_unlock(&glsl_type::hash_mutex);
+ 
+-   return (glsl_type *) entry->data;
++   return t;
+ }
+ 
+ const glsl_type *
+@@ -1106,9 +1115,12 @@
+    assert(((glsl_type *) entry->data)->base_type == GLSL_TYPE_SUBROUTINE);
+    assert(strcmp(((glsl_type *) entry->data)->name, subroutine_name) == 0);
+ 
++   /* read under the lock: another thread's insertion can resize the table and free entry */
++   const glsl_type *t = (const glsl_type *) entry->data;
++
+    mtx_unlock(&glsl_type::hash_mutex);
+ 
+-   return (glsl_type *) entry->data;
++   return t;
+ }
+ 
+ 
