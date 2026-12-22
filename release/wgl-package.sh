@@ -52,6 +52,19 @@ for f in $dlls; do cp "$prefix/bin/$f" "$d/"; done
 mesasrc=$(mesa_source_dir "$builddir")
 mesa_notices "$mesasrc" "$d/licenses"
 cp "$dir/LLVM-LICENSE.TXT" "$dir/LLVM-third-party-notices.txt" "$d/licenses/"
+winpthreads=
+# outside CLANG* shells, osmesa-install.sh links winpthreads statically: its licence (MSYS2's package)
+if case "${MSYSTEM:-}" in CLANG*) false;; *) true;; esac; then
+    lic=
+    for f in "${MSYSTEM_PREFIX:-/nonexistent}"/share/licenses/winpthreads/COPYING \
+        "${MSYSTEM_PREFIX:-/nonexistent}"/share/licenses/libwinpthread/COPYING; do
+        [ -f "$f" ] && { lic=$f; break; }
+    done
+    [ -n "$lic" ] || err "no winpthreads licence in ${MSYSTEM_PREFIX:-MSYSTEM_PREFIX}/share/licenses"
+    cp "$lic" "$d/licenses/winpthreads-COPYING"
+    winpthreads="; winpthreads, linked
+statically (licenses/winpthreads-COPYING)"
+fi
 mesa=$(head -n 1 "$mesasrc/VERSION")
 cat > "$d/README.txt" <<EOF
 Mesa ${mesa:-} software OpenGL for Windows ($arch): opengl32.dll (WGL) and libgallium_wgl.dll,
@@ -62,7 +75,7 @@ Built by osmesa-install (https://github.com/devernay/osmesa-install), WGL=1 MANG
 Licenses: Mesa (MIT: licenses/Mesa-license.rst and licenses/Mesa/MIT; the notices of the files that
 Mesa took from other projects: licenses/Mesa-third-party-notices.txt; the licence texts:
 licenses/Mesa/), LLVM (Apache 2.0 with LLVM exceptions: licenses/LLVM-LICENSE.TXT; the notices of
-its third-party code: licenses/LLVM-third-party-notices.txt).
+its third-party code: licenses/LLVM-third-party-notices.txt)$winpthreads.
 EOF
 mkdir -p "$(dirname "$out")"
 out=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")

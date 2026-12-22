@@ -21,7 +21,7 @@ linux-aarch64|Linux aarch64, glibc 2.34+ (Rocky/RHEL 9, gcc-toolset-14), no libd
 release_platforms=$(echo "$platform_table" | cut -d'|' -f1 | tr '\n' ' ')
 release_platforms=${release_platforms% }
 # the platforms whose job also publishes Mesa's WGL DLLs, as mesa-wgl-<tag>-<platform>.zip: the
-# matrix entries with wgl: true in .github/workflows/release.yml (notes.sh describes the zip as for
-# Windows ARM64)
+# matrix entries with wgl: true in .github/workflows/release.yml (notes.sh describes each zip by
+# its architecture)
 # shellcheck disable=SC2034 # used by published.sh, publish-new.sh's checks, finalize.sh and notes.sh
-wgl_platforms=windows-clangarm64-aarch64
+wgl_platforms="windows-ucrt64-x86_64 windows-clangarm64-aarch64"
