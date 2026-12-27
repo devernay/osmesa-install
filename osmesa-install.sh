@@ -252,7 +252,7 @@ fi
 # tell curl to continue downloads and follow redirects
 # -f: fail on HTTP errors (e.g. 404) instead of saving the error page, so that download tries the
 # next URL; --connect-timeout: a server that doesn't answer costs 30 s, not 2 minutes. No --retry:
-# with it, macOS's curl (8.14) exits with 0 on an HTTP error, so download would stop at a 404.
+# with it, curl 8.14 (macOS's) exits with 0 on an HTTP error, so download would stop at a 404.
 curlopts="-f -L -C - --connect-timeout 30"
 # download FILE URL...: download FILE from the first URL that works, through FILE.part, so that an
 # interrupted download leaves no truncated FILE for the next run to use (that run resumes FILE.part).
@@ -1520,7 +1520,8 @@ elif [ "$use_meson" = 1 ]; then
         [ "$debug" = 1 ] || wglldflags=-s
         # with gcc (UCRT64, MINGW64), Mesa links libgcc and libstdc++ statically
         # (-static-libgcc -static-libstdc++), but libstdc++ also needs winpthreads, which would then
-        # come from libwinpthread-1.dll: link everything statically (clang's libc++ uses Win32 threads)
+        # come from libwinpthread-1.dll: link everything statically (clang's libc++ uses Win32 threads;
+        # release/wgl-package.sh ships winpthreads' licence on the same MSYSTEM test)
         case "${MSYSTEM:-}" in
             CLANG*) ;;
             *) wglldflags="$wglldflags -static";;

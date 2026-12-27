@@ -176,11 +176,15 @@ mesa_notices "$mesasrc" "$d/licenses"
 for f in "$builddir"/glu-*/COPYING "$builddir"/glu-*/LICENSE*; do
     [ -f "$f" ] && cp "$f" "$d/licenses/GLU-$(basename "$f")"
 done
-# LLVM-third-party-notices.txt is quoted from the release LLVM (19.1.7): update it with LLVM_VERSION
+llvmversion=$("$llvmconfig" --version)
+# LLVM-third-party-notices.txt is quoted from one LLVM version: re-quote it when the LLVM changes
+if ! grep -F "LLVM $llvmversion (" "$scriptdir/LLVM-third-party-notices.txt" >/dev/null; then
+    echo "Error: release/LLVM-third-party-notices.txt isn't quoted from LLVM $llvmversion" >&2
+    exit 1
+fi
 cp "$scriptdir/LLVM-LICENSE.TXT" "$scriptdir/LLVM-third-party-notices.txt" "$d/licenses/"
 cp "$scriptdir/GLU-LICENSE.txt" "$d/licenses/GLU-LICENSE.txt"
 
-llvmversion=$("$llvmconfig" --version)
 # the parts of README.txt that differ for MSVC
 if [ "$msvc" = 1 ]; then
     llvmlibsdesc="llvm/lib/LLVM*.lib: the ones OSMesa needs"

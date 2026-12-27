@@ -53,8 +53,9 @@ mesasrc=$(mesa_source_dir "$builddir")
 mesa_notices "$mesasrc" "$d/licenses"
 cp "$dir/LLVM-LICENSE.TXT" "$dir/LLVM-third-party-notices.txt" "$d/licenses/"
 winpthreads=
-# outside CLANG* shells, osmesa-install.sh links winpthreads statically: its licence (MSYS2's package)
-if case "${MSYSTEM:-}" in CLANG*) false;; *) true;; esac; then
+# outside CLANG* shells, osmesa-install.sh links winpthreads statically (its WGL=1 -static, same
+# MSYSTEM test): its licence (MSYS2's package)
+case "${MSYSTEM:-}" in CLANG*) ;; *)
     lic=
     for f in "${MSYSTEM_PREFIX:-/nonexistent}"/share/licenses/winpthreads/COPYING \
         "${MSYSTEM_PREFIX:-/nonexistent}"/share/licenses/libwinpthread/COPYING; do
@@ -63,8 +64,8 @@ if case "${MSYSTEM:-}" in CLANG*) false;; *) true;; esac; then
     [ -n "$lic" ] || err "no winpthreads licence in ${MSYSTEM_PREFIX:-MSYSTEM_PREFIX}/share/licenses"
     cp "$lic" "$d/licenses/winpthreads-COPYING"
     winpthreads="; winpthreads, linked
-statically (licenses/winpthreads-COPYING)"
-fi
+statically (licenses/winpthreads-COPYING)" ;;
+esac
 mesa=$(head -n 1 "$mesasrc/VERSION")
 cat > "$d/README.txt" <<EOF
 Mesa ${mesa:-} software OpenGL for Windows ($arch): opengl32.dll (WGL) and libgallium_wgl.dll,

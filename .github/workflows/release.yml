@@ -17,9 +17,10 @@ name: release
 #   first one creating it as a pre-release, so that no binary is lost if another platform fails.
 #   The release job then checks every archive, writes SHA256SUMS and makes it a full release if
 #   every platform's archive is there (release/publish.sh, release/finalize.sh), or lists the
-#   missing platforms. On a tag, each LLVM and OSMesa job first checks whether its platform's archive
-#   (and its WGL zip, for the Windows MSYS2 platforms) is already in the release (release/published.sh) and, if so, skips its other steps: a re-run of
-#   the failed jobs, or a run on the tag by hand, rebuilds and publishes only the missing platforms
+#   missing files. On a tag, each LLVM and OSMesa job first checks whether its platform's
+#   archive (and its WGL zip, for the Windows MSYS2 platforms) is already in the release
+#   (release/published.sh) and, if so, skips its other steps: a re-run of the failed jobs, or a
+#   run on the tag by hand, rebuilds and publishes only the missing platforms
 #   (the archives are not bit-for-bit reproducible, and publish.sh never replaces one).
 #   Fallback when GitHub's macOS runners are unavailable: set the repository variable
 #   CI_MACOS_ON_VM=1 before pushing the tag. The macOS jobs then don't run on tags, and
@@ -58,10 +59,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Both versions are also in the default archive NAME of the four OSMesa jobs (job-level env
-  # can't read these).
+  # Both versions are also in the default archive NAME of the four OSMesa jobs and in the MSYS2
+  # jobs' WGL_NAME (job-level env can't read these).
   CI_MESA_VERSION: 25.0.7
-  # release/LLVM-third-party-notices.txt quotes this LLVM version: re-check it when this changes
+  # release/LLVM-third-party-notices.txt quotes this LLVM version (release/package.sh checks it)
   CI_LLVM_VERSION: 19.1.7
   # Bump when the LLVM build in osmesa-install.sh or release/windows-msvc-build.sh changes, to rebuild
   # the cached LLVMs. build.yml and extended.yml restore these caches: bump their
