@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Sourced by release/publish.sh, release/finalize.sh, release/published.sh, release/publish-new.sh,
-# release/common.sh and release/piglit.sh: helpers for downloads and the release assets.
-# Every download checks the HTTP status, not curl's exit status: with --retry, macOS's curl 8.14
+# release/common.sh, release/piglit.sh and release/windows-msvc-build.sh: helpers for downloads and
+# the release assets.
+# Every download checks the HTTP status, not curl's exit status: with --retry, curl 8.14 (macOS's)
 # exits with 0 on an HTTP error such as a 404.
 
 # sha256 FILE...: sha256sum's output (shasum on macOS)
@@ -17,9 +18,14 @@ in_release() {
     done
 }
 
-# fetch URL FILE: download URL to FILE, through FILE.part (no FILE if the download fails)
+# fetch URL FILE: download URL to FILE, through FILE.part (no FILE if the download fails: an HTTP
+# status other than 200, or curl's own error, such as a transfer that broke off);
+# --retry-all-errors: also retries a connection reset or a transfer that broke off (without -f,
+# HTTP errors other than 408, 429 and 5xx are not retried)
 fetch() {
-    if [ "$(curl -sSL --retry 5 -o "$2.part" -w '%{http_code}' "$1")" = 200 ]; then
+    local code
+    if code=$(curl -sSL --retry 5 --retry-all-errors -o "$2.part" -w '%{http_code}' "$1") &&
+        [ "$code" = 200 ]; then
         mv "$2.part" "$2"
     else
         rm -f "$2.part"

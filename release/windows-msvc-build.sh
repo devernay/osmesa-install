@@ -70,6 +70,8 @@ fi
 # the system DLLs a test program may need; with /MD, also the Visual C++ runtime and the UCRT
 # shellcheck source=release/windows-dlls.sh
 . "$(dirname "$0")/windows-dlls.sh"
+# shellcheck source=release/assets.sh
+. "$(dirname "$0")/assets.sh"
 systemdlls="$windows_system_dlls|opengl32"
 crtdlls='vcruntime140|vcruntime140_1|msvcp140|msvcp140_[0-9a-z_]*|ucrtbase|api-ms-win-crt-.*'
 
@@ -149,8 +151,8 @@ llvm)
     mkdir -p build "$LLVM_PREFIX"
     cd build
     src=llvm-project-$CI_LLVM_VERSION.src
-    [ -f "$src.tar.xz" ] || curl -fsSL --retry 5 --retry-all-errors -o "$src.tar.xz" \
-        "https://github.com/llvm/llvm-project/releases/download/llvmorg-$CI_LLVM_VERSION/$src.tar.xz"
+    [ -f "$src.tar.xz" ] ||
+        fetch "https://github.com/llvm/llvm-project/releases/download/llvmorg-$CI_LLVM_VERSION/$src.tar.xz" "$src.tar.xz"
     rm -rf "$src" llvm-build
     # only what an LLVM-only build needs (fewer files, and no symlinks of the other projects, which
     # Git Bash's tar can't create)
@@ -191,7 +193,8 @@ osmesa)
     mkdir -p build "$OSMESA_PREFIX"
     cd build
     start=$SECONDS
-    [ -f "mesa-$CI_MESA_VERSION.tar.xz" ] || curl -fsSL --retry 5 --retry-all-errors -O "https://archive.mesa3d.org/mesa-$CI_MESA_VERSION.tar.xz"
+    [ -f "mesa-$CI_MESA_VERSION.tar.xz" ] ||
+        fetch "https://archive.mesa3d.org/mesa-$CI_MESA_VERSION.tar.xz" "mesa-$CI_MESA_VERSION.tar.xz"
     rm -rf "$mesasrc"
     tar xJf "mesa-$CI_MESA_VERSION.tar.xz" || echo "tar exit status $?"
     test -f "$mesasrc/meson.build"
@@ -269,7 +272,8 @@ osmesa)
 
     # GLU 9.0.1, mangled, with cl: the sources of its Makefile.am (autoconf can't drive cl)
     cd "$repo/build"
-    [ -f "glu-$gluversion.tar.gz" ] || curl -fsSL --retry 5 --retry-all-errors -O "https://archive.mesa3d.org/glu/glu-$gluversion.tar.gz"
+    [ -f "glu-$gluversion.tar.gz" ] ||
+        fetch "https://archive.mesa3d.org/glu/glu-$gluversion.tar.gz" "glu-$gluversion.tar.gz"
     rm -rf "$glusrc"
     tar xzf "glu-$gluversion.tar.gz"
     cd "$glusrc"

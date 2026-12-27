@@ -252,7 +252,7 @@ fi
 # tell curl to continue downloads and follow redirects
 # -f: fail on HTTP errors (e.g. 404) instead of saving the error page, so that download tries the
 # next URL; --connect-timeout: a server that doesn't answer costs 30 s, not 2 minutes. No --retry:
-# with it, macOS's curl (8.14) exits with 0 on an HTTP error, so download would stop at a 404.
+# with it, curl 8.14 (macOS's) exits with 0 on an HTTP error, so download would stop at a 404.
 curlopts="-f -L -C - --connect-timeout 30"
 # download FILE URL...: download FILE from the first URL that works, through FILE.part, so that an
 # interrupted download leaves no truncated FILE for the next run to use (that run resumes FILE.part).
