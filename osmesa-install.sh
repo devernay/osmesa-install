@@ -1520,7 +1520,8 @@ elif [ "$use_meson" = 1 ]; then
         [ "$debug" = 1 ] || wglldflags=-s
         # with gcc (UCRT64, MINGW64), Mesa links libgcc and libstdc++ statically
         # (-static-libgcc -static-libstdc++), but libstdc++ also needs winpthreads, which would then
-        # come from libwinpthread-1.dll: link everything statically (clang's libc++ uses Win32 threads)
+        # come from libwinpthread-1.dll: link everything statically (clang's libc++ uses Win32 threads;
+        # release/wgl-package.sh ships winpthreads' licence on the same MSYSTEM test)
         case "${MSYSTEM:-}" in
             CLANG*) ;;
             *) wglldflags="$wglldflags -static";;
