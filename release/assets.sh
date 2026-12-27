@@ -9,12 +9,15 @@
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
 # in_release URL: whether the release serves the asset URL and URL.sha256 (an upload that broke off
-# has no .sha256). HEAD requests (-I), following the redirection to the file; --retry: transient
-# errors only, not a 404.
+# has no .sha256); if not, says which file and its HTTP status on stderr. HEAD requests (-I),
+# following the redirection to the file; --retry: transient errors only, not a 404.
 in_release() {
-    local u
+    local u code
     for u in "$1" "$1.sha256"; do
-        [ "$(curl -sIL --retry 3 --max-time 60 -o /dev/null -w '%{http_code}' "$u")" = 200 ] || return 1
+        code=$(curl -sIL --retry 3 --max-time 60 -o /dev/null -w '%{http_code}' "$u") || true
+        [ "$code" = 200 ] && continue
+        echo "  $(basename "$u") isn't in the release (HTTP ${code:-error})" >&2
+        return 1
     done
 }
 

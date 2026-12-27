@@ -66,15 +66,19 @@ rm -f SHA256SUMS
 fetch_uploaded "$url/SHA256SUMS" SHA256SUMS
 sha256 -c SHA256SUMS
 
-missing=
+missing= # the platforms with a missing asset, and the missing files
+missingfiles=
 for p in $PLATFORMS; do
-    echo "$assets" | grep -xF "osmesa-install-$tag-$p.tar.xz" >/dev/null || missing="$missing $p"
-    case " $wgl_platforms " in *" $p "*)
-        echo "$assets" | grep -xF "mesa-wgl-$tag-$p.zip" >/dev/null || missing="$missing $p" ;;
-    esac
+    files="osmesa-install-$tag-$p.tar.xz"
+    case " $wgl_platforms " in *" $p "*) files="$files mesa-wgl-$tag-$p.zip";; esac
+    for f in $files; do
+        echo "$assets" | grep -xF "$f" >/dev/null && continue
+        missingfiles="$missingfiles $f"
+        case " $missing " in *" $p "*) ;; *) missing="$missing $p";; esac
+    done
 done
 if [ -n "$missing" ]; then
-    echo "Release $tag stays a pre-release, missing:$missing"
+    echo "Release $tag stays a pre-release, missing:$missingfiles"
     for p in $missing; do
         case " $ALLOW_MISSING " in *" $p "*) ;; *) exit 1;; esac
     done
